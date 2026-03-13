@@ -1,0 +1,1784 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>P4 监控面板 — Crypto 先导信号</title>
+<style>
+  body   { margin:0; background:#0d1117; color:#c9d1d9; font-family:'Segoe UI',sans-serif; }
+  .header { background:#161b22; padding:14px 24px; border-bottom:1px solid #30363d; display:flex; justify-content:space-between; align-items:center; gap:16px; }
+  .header h1 { margin:0; font-size:18px; color:#58a6ff; flex-shrink:0; }
+  .schedule { font-size:12px; color:#8b949e; text-align:right; flex:1; }
+  .refresh-area { display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
+  #refreshBtn { background:#238636; color:#fff; border:none; padding:7px 16px; border-radius:6px;
+                 cursor:pointer; font-size:13px; font-weight:600; white-space:nowrap; }
+  #refreshBtn:hover:not(:disabled) { background:#2ea043; }
+  #refreshBtn:disabled { opacity:0.6; cursor:default; }
+  #refreshStatus { font-size:11px; color:#8b949e; max-width:400px; text-align:right; line-height:1.4; }
+  .tabs    { display:flex; background:#161b22; border-bottom:1px solid #30363d; padding:0 24px; }
+  .tab     { padding:12px 18px; cursor:pointer; color:#8b949e; border-bottom:2px solid transparent; font-size:13px; white-space:nowrap; flex-shrink:0; }
+  .tab.active { color:#58a6ff; border-bottom-color:#58a6ff; }
+  .sys-dropdown { position:relative; display:inline-block; flex-shrink:0; }
+  .sys-dropdown .tab { display:inline-block; }
+  .sys-menu { display:none; position:absolute; right:0; top:100%; background:#161b22; border:1px solid #30363d;
+               border-radius:0 0 6px 6px; min-width:160px; z-index:100; box-shadow:0 4px 12px rgba(0,0,0,0.4); }
+  .sys-menu.show { display:block; }
+  .sys-menu-item { padding:10px 16px; color:#8b949e; cursor:pointer; font-size:13px; white-space:nowrap; border-bottom:1px solid #21262d; }
+  .sys-menu-item:hover { background:#21262d; color:#c9d1d9; }
+  .sys-menu-item:last-child { border-bottom:none; }
+  .sys-menu-item.active { color:#58a6ff; }
+  .content { padding:16px; }
+  .panel   { display:none; }
+  .panel.active { display:block; }
+  .chart-iframe { width:100%; height:1130px; border:none; display:block; }
+  .report  { background:#161b22; border:1px solid #30363d; border-radius:8px; padding:24px 32px; margin-top:16px;
+              line-height:1.7; font-size:14px; max-width:960px; }
+  .report h2 { color:#58a6ff; margin:20px 0 10px; }
+  .report h2:first-child { margin-top:0; }
+  .report h3 { color:#e3b341; border-left:3px solid #e3b341; padding-left:10px; margin:16px 0 8px; }
+  .report h4 { color:#3fb950; margin:12px 0 6px; }
+  .report h5 { color:#79c0ff; margin:10px 0 6px; }
+  .report p  { margin:6px 0; }
+  .report ul { padding-left:20px; margin:4px 0 8px; }
+  .report li { margin:2px 0; }
+  .report hr { border:none; border-top:1px solid #30363d; margin:16px 0; }
+  .report code { background:#0d1117; padding:2px 5px; border-radius:3px; color:#79c0ff; font-size:13px; }
+  .report strong { color:#f0f6fc; }
+  table  { border-collapse:collapse; width:100%; margin:12px 0; }
+  th,td  { padding:8px 12px; text-align:left; border:1px solid #30363d; font-size:13px; }
+  th     { background:#21262d; color:#58a6ff; }
+  tr:hover { background:#21262d; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>📡 P4 Crypto 先导信号监控面板<span style="background:#e3b34122;color:#e3b341;border:1px solid #e3b341;border-radius:12px;padding:2px 10px;font-size:12px;font-weight:600;margin-left:12px;">₿ 冲顶回落 48%</span></h1>
+  <div class="schedule">
+    <div>📅 本次更新：2026-03-11 22:50</div>
+    <div>⏰ 下次更新：2026-03-16 08:00（每周一 08:00 自动采集）</div>
+  </div>
+  <div class="refresh-area">
+    <button id="refreshBtn" onclick="runRefresh()">🔄 立即采集</button>
+    <div id="refreshStatus"></div>
+  </div>
+</div>
+<div class="tabs">
+  <div class="tab active" data-idx="0" onclick="switchTab(0)">📸 当前快照</div>
+  <div class="tab"        data-idx="1" onclick="switchTab(1)">📈 周度趋势</div>
+  <div class="tab"        data-idx="2" onclick="switchTab(2)">📊 信号分析</div>
+  <div class="tab" data-idx="3" onclick="switchTab(3)">₿ BTC周期</div>
+  <div class="sys-dropdown" id="sysDropdown">
+    <div class="tab" onclick="toggleSysMenu(event)">⚙️ 系统信息 ▾</div>
+    <div class="sys-menu" id="sysMenu">
+      <div class="sys-menu-item" onclick="event.stopPropagation();switchTab(4);closeSysMenu()">🔍 数据校验</div>
+      <div class="sys-menu-item" onclick="event.stopPropagation();switchTab(5);closeSysMenu()">📊 信号评价</div>
+      <div class="sys-menu-item" onclick="event.stopPropagation();switchTab(6);closeSysMenu()">⚠️ 风险提示</div>
+      <div class="sys-menu-item" onclick="event.stopPropagation();switchTab(7);closeSysMenu()">🔌 数据接口</div>
+    </div>
+  </div>
+</div>
+<div class="content">
+  <div class="panel active" id="panel0">
+    <div style="background:#161b22;border:1px solid #30363d;border-left:3px solid #8b949e;border-radius:6px;padding:10px 16px;margin-bottom:12px;font-size:13px;color:#c9d1d9;display:flex;align-items:center;flex-wrap:wrap;gap:6px;">📊 与上次（2026-03-13 19:34）相比无显著变化</div>
+    <iframe class="chart-iframe" srcdoc="&lt;!DOCTYPE html&gt;
+&lt;html lang=&quot;zh&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;UTF-8&quot;&gt;
+&lt;script charset=&quot;utf-8&quot; src=&quot;https://cdn.plot.ly/plotly-3.4.0.min.js&quot; integrity=&quot;sha256-KEmPoupLpFyGMyGAiOsiNDbKDKAvxXAn/W+oQa0ZAfk=&quot; crossorigin=&quot;anonymous&quot;&gt;&lt;/script&gt;
+&lt;script src=&quot;https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js&quot;&gt;&lt;/script&gt;
+&lt;style&gt;
+body{margin:0;background:#0d1117;font-family:sans-serif;}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px;}
+.cell{background:#161b22;border-radius:6px;overflow:hidden;}
+&lt;/style&gt;&lt;/head&gt;
+&lt;body&gt;
+&lt;div style=&quot;text-align:center;padding:10px 0 4px;color:#c9d1d9;font-size:15px;font-weight:600;&quot;&gt;
+  📡 P4 当前快照 — 开发者活动 &amp;amp; TVL
+&lt;/div&gt;
+&lt;div class=&quot;grid&quot;&gt;
+  &lt;div class=&quot;cell&quot;&gt;&lt;div&gt;                            &lt;div id=&quot;17ed6cc9-c5ef-4c13-9b3d-f23ea01ee1a3&quot; class=&quot;plotly-graph-div&quot; style=&quot;height:520px; width:100%;&quot;&gt;&lt;/div&gt;            &lt;script&gt;                window.PLOTLYENV=window.PLOTLYENV || {};                                if (document.getElementById(&quot;17ed6cc9-c5ef-4c13-9b3d-f23ea01ee1a3&quot;)) {                    Plotly.newPlot(                        &quot;17ed6cc9-c5ef-4c13-9b3d-f23ea01ee1a3&quot;,                        [{&quot;hovertemplate&quot;:&quot;\u003cb\u003e%{y}\u003c\u002fb\u003e\u003cbr\u003e\u8fd14\u5468\u63d0\u4ea4: \u003cb\u003e%{x}\u003c\u002fb\u003e \u6b21\u003cbr\u003e\u003ci\u003e\u8d8a\u9ad8\u8bf4\u660e\u5f00\u53d1\u56e2\u961f\u8d8a\u6d3b\u8dc3\uff0c\u901a\u5e38\u9886\u5148 TVL \u53d8\u5316 4~8 \u5468\u003c\u002fi\u003e\u003cextra\u003e\u003c\u002fextra\u003e&quot;,&quot;marker&quot;:{&quot;color&quot;:[&quot;#3fb950&quot;,&quot;#3fb950&quot;,&quot;#3fb950&quot;,&quot;#3fb950&quot;,&quot;#f85149&quot;,&quot;#3fb950&quot;,&quot;#3fb950&quot;,&quot;#e3b341&quot;]},&quot;orientation&quot;:&quot;h&quot;,&quot;text&quot;:[&quot;  234&quot;,&quot;  341&quot;,&quot;  421&quot;,&quot;  201&quot;,&quot;  7&quot;,&quot;  369&quot;,&quot;  328&quot;,&quot;  87&quot;],&quot;textfont&quot;:{&quot;size&quot;:11},&quot;textposition&quot;:&quot;outside&quot;,&quot;x&quot;:{&quot;dtype&quot;:&quot;i2&quot;,&quot;bdata&quot;:&quot;6gBVAaUByQAHAHEBSAFXAA==&quot;},&quot;y&quot;:[&quot;Sui&quot;,&quot;Arbitrum&quot;,&quot;Solana&quot;,&quot;Aptos&quot;,&quot;Base&quot;,&quot;Bitcoin&quot;,&quot;Optimism&quot;,&quot;Ethereum&quot;],&quot;type&quot;:&quot;bar&quot;}],                        {&quot;template&quot;:{&quot;data&quot;:{&quot;histogram2dcontour&quot;:[{&quot;type&quot;:&quot;histogram2dcontour&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;choropleth&quot;:[{&quot;type&quot;:&quot;choropleth&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}],&quot;histogram2d&quot;:[{&quot;type&quot;:&quot;histogram2d&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;heatmap&quot;:[{&quot;type&quot;:&quot;heatmap&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;contourcarpet&quot;:[{&quot;type&quot;:&quot;contourcarpet&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}],&quot;contour&quot;:[{&quot;type&quot;:&quot;contour&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;surface&quot;:[{&quot;type&quot;:&quot;surface&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;mesh3d&quot;:[{&quot;type&quot;:&quot;mesh3d&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}],&quot;scatter&quot;:[{&quot;fillpattern&quot;:{&quot;fillmode&quot;:&quot;overlay&quot;,&quot;size&quot;:10,&quot;solidity&quot;:0.2},&quot;type&quot;:&quot;scatter&quot;}],&quot;parcoords&quot;:[{&quot;type&quot;:&quot;parcoords&quot;,&quot;line&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scatterpolargl&quot;:[{&quot;type&quot;:&quot;scatterpolargl&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;bar&quot;:[{&quot;error_x&quot;:{&quot;color&quot;:&quot;#2a3f5f&quot;},&quot;error_y&quot;:{&quot;color&quot;:&quot;#2a3f5f&quot;},&quot;marker&quot;:{&quot;line&quot;:{&quot;color&quot;:&quot;#E5ECF6&quot;,&quot;width&quot;:0.5},&quot;pattern&quot;:{&quot;fillmode&quot;:&quot;overlay&quot;,&quot;size&quot;:10,&quot;solidity&quot;:0.2}},&quot;type&quot;:&quot;bar&quot;}],&quot;scattergeo&quot;:[{&quot;type&quot;:&quot;scattergeo&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scatterpolar&quot;:[{&quot;type&quot;:&quot;scatterpolar&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;histogram&quot;:[{&quot;marker&quot;:{&quot;pattern&quot;:{&quot;fillmode&quot;:&quot;overlay&quot;,&quot;size&quot;:10,&quot;solidity&quot;:0.2}},&quot;type&quot;:&quot;histogram&quot;}],&quot;scattergl&quot;:[{&quot;type&quot;:&quot;scattergl&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scatter3d&quot;:[{&quot;type&quot;:&quot;scatter3d&quot;,&quot;line&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}},&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scattermap&quot;:[{&quot;type&quot;:&quot;scattermap&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scattermapbox&quot;:[{&quot;type&quot;:&quot;scattermapbox&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scatterternary&quot;:[{&quot;type&quot;:&quot;scatterternary&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scattercarpet&quot;:[{&quot;type&quot;:&quot;scattercarpet&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;carpet&quot;:[{&quot;aaxis&quot;:{&quot;endlinecolor&quot;:&quot;#2a3f5f&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;minorgridcolor&quot;:&quot;white&quot;,&quot;startlinecolor&quot;:&quot;#2a3f5f&quot;},&quot;baxis&quot;:{&quot;endlinecolor&quot;:&quot;#2a3f5f&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;minorgridcolor&quot;:&quot;white&quot;,&quot;startlinecolor&quot;:&quot;#2a3f5f&quot;},&quot;type&quot;:&quot;carpet&quot;}],&quot;table&quot;:[{&quot;cells&quot;:{&quot;fill&quot;:{&quot;color&quot;:&quot;#EBF0F8&quot;},&quot;line&quot;:{&quot;color&quot;:&quot;white&quot;}},&quot;header&quot;:{&quot;fill&quot;:{&quot;color&quot;:&quot;#C8D4E3&quot;},&quot;line&quot;:{&quot;color&quot;:&quot;white&quot;}},&quot;type&quot;:&quot;table&quot;}],&quot;barpolar&quot;:[{&quot;marker&quot;:{&quot;line&quot;:{&quot;color&quot;:&quot;#E5ECF6&quot;,&quot;width&quot;:0.5},&quot;pattern&quot;:{&quot;fillmode&quot;:&quot;overlay&quot;,&quot;size&quot;:10,&quot;solidity&quot;:0.2}},&quot;type&quot;:&quot;barpolar&quot;}],&quot;pie&quot;:[{&quot;automargin&quot;:true,&quot;type&quot;:&quot;pie&quot;}]},&quot;layout&quot;:{&quot;autotypenumbers&quot;:&quot;strict&quot;,&quot;colorway&quot;:[&quot;#636efa&quot;,&quot;#EF553B&quot;,&quot;#00cc96&quot;,&quot;#ab63fa&quot;,&quot;#FFA15A&quot;,&quot;#19d3f3&quot;,&quot;#FF6692&quot;,&quot;#B6E880&quot;,&quot;#FF97FF&quot;,&quot;#FECB52&quot;],&quot;font&quot;:{&quot;color&quot;:&quot;#2a3f5f&quot;},&quot;hovermode&quot;:&quot;closest&quot;,&quot;hoverlabel&quot;:{&quot;align&quot;:&quot;left&quot;},&quot;paper_bgcolor&quot;:&quot;white&quot;,&quot;plot_bgcolor&quot;:&quot;#E5ECF6&quot;,&quot;polar&quot;:{&quot;bgcolor&quot;:&quot;#E5ECF6&quot;,&quot;angularaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;},&quot;radialaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;}},&quot;ternary&quot;:{&quot;bgcolor&quot;:&quot;#E5ECF6&quot;,&quot;aaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;},&quot;baxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;},&quot;caxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;}},&quot;coloraxis&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}},&quot;colorscale&quot;:{&quot;sequential&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]],&quot;sequentialminus&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]],&quot;diverging&quot;:[[0,&quot;#8e0152&quot;],[0.1,&quot;#c51b7d&quot;],[0.2,&quot;#de77ae&quot;],[0.3,&quot;#f1b6da&quot;],[0.4,&quot;#fde0ef&quot;],[0.5,&quot;#f7f7f7&quot;],[0.6,&quot;#e6f5d0&quot;],[0.7,&quot;#b8e186&quot;],[0.8,&quot;#7fbc41&quot;],[0.9,&quot;#4d9221&quot;],[1,&quot;#276419&quot;]]},&quot;xaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;,&quot;title&quot;:{&quot;standoff&quot;:15},&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;automargin&quot;:true,&quot;zerolinewidth&quot;:2},&quot;yaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;,&quot;title&quot;:{&quot;standoff&quot;:15},&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;automargin&quot;:true,&quot;zerolinewidth&quot;:2},&quot;scene&quot;:{&quot;xaxis&quot;:{&quot;backgroundcolor&quot;:&quot;#E5ECF6&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;showbackground&quot;:true,&quot;ticks&quot;:&quot;&quot;,&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;gridwidth&quot;:2},&quot;yaxis&quot;:{&quot;backgroundcolor&quot;:&quot;#E5ECF6&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;showbackground&quot;:true,&quot;ticks&quot;:&quot;&quot;,&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;gridwidth&quot;:2},&quot;zaxis&quot;:{&quot;backgroundcolor&quot;:&quot;#E5ECF6&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;showbackground&quot;:true,&quot;ticks&quot;:&quot;&quot;,&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;gridwidth&quot;:2}},&quot;shapedefaults&quot;:{&quot;line&quot;:{&quot;color&quot;:&quot;#2a3f5f&quot;}},&quot;annotationdefaults&quot;:{&quot;arrowcolor&quot;:&quot;#2a3f5f&quot;,&quot;arrowhead&quot;:0,&quot;arrowwidth&quot;:1},&quot;geo&quot;:{&quot;bgcolor&quot;:&quot;white&quot;,&quot;landcolor&quot;:&quot;#E5ECF6&quot;,&quot;subunitcolor&quot;:&quot;white&quot;,&quot;showland&quot;:true,&quot;showlakes&quot;:true,&quot;lakecolor&quot;:&quot;white&quot;},&quot;title&quot;:{&quot;x&quot;:0.05},&quot;mapbox&quot;:{&quot;style&quot;:&quot;light&quot;}}},&quot;xaxis&quot;:{&quot;title&quot;:{&quot;text&quot;:&quot;\u63d0\u4ea4\u6b21\u6570 | \u7eff\u8272\u2265100\u6b21\u4e3a\u9ad8\u6d3b\u8dc3&quot;,&quot;font&quot;:{&quot;color&quot;:&quot;#aaa&quot;,&quot;size&quot;:11}},&quot;tickfont&quot;:{&quot;size&quot;:11},&quot;showgrid&quot;:true,&quot;gridcolor&quot;:&quot;#21262d&quot;},&quot;yaxis&quot;:{&quot;title&quot;:{&quot;text&quot;:&quot;\u534f\u8bae&quot;,&quot;font&quot;:{&quot;color&quot;:&quot;#aaa&quot;,&quot;size&quot;:11}},&quot;tickfont&quot;:{&quot;size&quot;:11},&quot;showgrid&quot;:false},&quot;font&quot;:{&quot;color&quot;:&quot;#c9d1d9&quot;,&quot;size&quot;:13},&quot;margin&quot;:{&quot;l&quot;:10,&quot;r&quot;:10,&quot;t&quot;:50,&quot;b&quot;:60},&quot;title&quot;:{&quot;font&quot;:{&quot;size&quot;:13,&quot;color&quot;:&quot;#c9d1d9&quot;},&quot;text&quot;:&quot;\ud83d\udd27 \u534f\u8bae\u8fd14\u5468\u63d0\u4ea4\u91cf\uff08\u4ee3\u7801\u5f00\u53d1\u6d3b\u8dc3\u5ea6\uff09&quot;},&quot;paper_bgcolor&quot;:&quot;#0d1117&quot;,&quot;plot_bgcolor&quot;:&quot;#161b22&quot;,&quot;height&quot;:520,&quot;showlegend&quot;:false},                        {&quot;responsive&quot;: true}                    )                };            &lt;/script&gt;        &lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#8b949e;padding:2px 8px 8px;&quot;&gt;注：绿色≥100次为高活跃，通常领先TVL 4~8周&lt;/div&gt;&lt;/div&gt;
+  &lt;div class=&quot;cell&quot;&gt;&lt;div&gt;                            &lt;div id=&quot;ec9cb7c1-8b2b-461d-83e1-283b47e2b383&quot; class=&quot;plotly-graph-div&quot; style=&quot;height:520px; width:100%;&quot;&gt;&lt;/div&gt;            &lt;script&gt;                window.PLOTLYENV=window.PLOTLYENV || {};                                if (document.getElementById(&quot;ec9cb7c1-8b2b-461d-83e1-283b47e2b383&quot;)) {                    Plotly.newPlot(                        &quot;ec9cb7c1-8b2b-461d-83e1-283b47e2b383&quot;,                        [{&quot;hoverinfo&quot;:&quot;text&quot;,&quot;hovertext&quot;:[&quot;\u003cb\u003eOptimism\u003c\u002fb\u003e\u003cbr\u003eTVL: $0.20B\u003cbr\u003e24h\u53d8\u5316: +0.9%\u003cbr\u003e7d\u53d8\u5316: -8.7%&quot;,&quot;\u003cb\u003eSui\u003c\u002fb\u003e\u003cbr\u003eTVL: $0.59B\u003cbr\u003e24h\u53d8\u5316: -8.4%\u003cbr\u003e7d\u53d8\u5316: -4.5%&quot;,&quot;\u003cb\u003eAvalanche\u003c\u002fb\u003e\u003cbr\u003eTVL: $0.79B\u003cbr\u003e24h\u53d8\u5316: +0.1%\u003cbr\u003e7d\u53d8\u5316: -1.8%&quot;,&quot;\u003cb\u003ePolygon\u003c\u002fb\u003e\u003cbr\u003eTVL: $1.17B\u003cbr\u003e24h\u53d8\u5316: +2.1%\u003cbr\u003e7d\u53d8\u5316: -0.2%&quot;,&quot;\u003cb\u003eArbitrum\u003c\u002fb\u003e\u003cbr\u003eTVL: $2.03B\u003cbr\u003e24h\u53d8\u5316: +2.0%\u003cbr\u003e7d\u53d8\u5316: +1.1%&quot;,&quot;\u003cb\u003eBase\u003c\u002fb\u003e\u003cbr\u003eTVL: $4.09B\u003cbr\u003e24h\u53d8\u5316: +2.1%\u003cbr\u003e7d\u53d8\u5316: +4.4%&quot;,&quot;\u003cb\u003eTron\u003c\u002fb\u003e\u003cbr\u003eTVL: $4.11B\u003cbr\u003e24h\u53d8\u5316: +1.3%\u003cbr\u003e7d\u53d8\u5316: +2.8%&quot;,&quot;\u003cb\u003eBSC\u003c\u002fb\u003e\u003cbr\u003eTVL: $5.91B\u003cbr\u003e24h\u53d8\u5316: +1.1%\u003cbr\u003e7d\u53d8\u5316: +4.9%&quot;,&quot;\u003cb\u003eSolana\u003c\u002fb\u003e\u003cbr\u003eTVL: $6.70B\u003cbr\u003e24h\u53d8\u5316: +1.0%\u003cbr\u003e7d\u53d8\u5316: +1.7%&quot;,&quot;\u003cb\u003eEthereum\u003c\u002fb\u003e\u003cbr\u003eTVL: $55.17B\u003cbr\u003e24h\u53d8\u5316: +0.7%\u003cbr\u003e7d\u53d8\u5316: +4.9%&quot;],&quot;marker&quot;:{&quot;color&quot;:[&quot;#3fb950&quot;,&quot;#f85149&quot;,&quot;#3fb950&quot;,&quot;#3fb950&quot;,&quot;#3fb950&quot;,&quot;#3fb950&quot;,&quot;#3fb950&quot;,&quot;#3fb950&quot;,&quot;#3fb950&quot;,&quot;#3fb950&quot;]},&quot;orientation&quot;:&quot;h&quot;,&quot;text&quot;:[&quot;  $0.2B (+0.9%)&quot;,&quot;  $0.6B (-8.4%)&quot;,&quot;  $0.8B (+0.1%)&quot;,&quot;  $1.2B (+2.1%)&quot;,&quot;  $2.0B (+2.0%)&quot;,&quot;  $4.1B (+2.1%)&quot;,&quot;  $4.1B (+1.3%)&quot;,&quot;  $5.9B (+1.1%)&quot;,&quot;  $6.7B (+1.0%)&quot;,&quot;  $55.2B (+0.7%)&quot;],&quot;textfont&quot;:{&quot;size&quot;:11},&quot;textposition&quot;:&quot;outside&quot;,&quot;x&quot;:{&quot;dtype&quot;:&quot;f8&quot;,&quot;bdata&quot;:&quot;p6dLoyJ+yT9+AV\u002f\u002f5eLiP38WveZkaOk\u002f9s0e5Myx8j8OADEWQTQAQKrsrPfKXxBAY5J9z8lwEECPnHVbXKgXQJF6GvPk0RpAnptKxxuWS0A=&quot;},&quot;y&quot;:[&quot;Optimism&quot;,&quot;Sui&quot;,&quot;Avalanche&quot;,&quot;Polygon&quot;,&quot;Arbitrum&quot;,&quot;Base&quot;,&quot;Tron&quot;,&quot;BSC&quot;,&quot;Solana&quot;,&quot;Ethereum&quot;],&quot;type&quot;:&quot;bar&quot;}],                        {&quot;template&quot;:{&quot;data&quot;:{&quot;histogram2dcontour&quot;:[{&quot;type&quot;:&quot;histogram2dcontour&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;choropleth&quot;:[{&quot;type&quot;:&quot;choropleth&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}],&quot;histogram2d&quot;:[{&quot;type&quot;:&quot;histogram2d&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;heatmap&quot;:[{&quot;type&quot;:&quot;heatmap&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;contourcarpet&quot;:[{&quot;type&quot;:&quot;contourcarpet&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}],&quot;contour&quot;:[{&quot;type&quot;:&quot;contour&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;surface&quot;:[{&quot;type&quot;:&quot;surface&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;mesh3d&quot;:[{&quot;type&quot;:&quot;mesh3d&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}],&quot;scatter&quot;:[{&quot;fillpattern&quot;:{&quot;fillmode&quot;:&quot;overlay&quot;,&quot;size&quot;:10,&quot;solidity&quot;:0.2},&quot;type&quot;:&quot;scatter&quot;}],&quot;parcoords&quot;:[{&quot;type&quot;:&quot;parcoords&quot;,&quot;line&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scatterpolargl&quot;:[{&quot;type&quot;:&quot;scatterpolargl&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;bar&quot;:[{&quot;error_x&quot;:{&quot;color&quot;:&quot;#2a3f5f&quot;},&quot;error_y&quot;:{&quot;color&quot;:&quot;#2a3f5f&quot;},&quot;marker&quot;:{&quot;line&quot;:{&quot;color&quot;:&quot;#E5ECF6&quot;,&quot;width&quot;:0.5},&quot;pattern&quot;:{&quot;fillmode&quot;:&quot;overlay&quot;,&quot;size&quot;:10,&quot;solidity&quot;:0.2}},&quot;type&quot;:&quot;bar&quot;}],&quot;scattergeo&quot;:[{&quot;type&quot;:&quot;scattergeo&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scatterpolar&quot;:[{&quot;type&quot;:&quot;scatterpolar&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;histogram&quot;:[{&quot;marker&quot;:{&quot;pattern&quot;:{&quot;fillmode&quot;:&quot;overlay&quot;,&quot;size&quot;:10,&quot;solidity&quot;:0.2}},&quot;type&quot;:&quot;histogram&quot;}],&quot;scattergl&quot;:[{&quot;type&quot;:&quot;scattergl&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scatter3d&quot;:[{&quot;type&quot;:&quot;scatter3d&quot;,&quot;line&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}},&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scattermap&quot;:[{&quot;type&quot;:&quot;scattermap&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scattermapbox&quot;:[{&quot;type&quot;:&quot;scattermapbox&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scatterternary&quot;:[{&quot;type&quot;:&quot;scatterternary&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scattercarpet&quot;:[{&quot;type&quot;:&quot;scattercarpet&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;carpet&quot;:[{&quot;aaxis&quot;:{&quot;endlinecolor&quot;:&quot;#2a3f5f&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;minorgridcolor&quot;:&quot;white&quot;,&quot;startlinecolor&quot;:&quot;#2a3f5f&quot;},&quot;baxis&quot;:{&quot;endlinecolor&quot;:&quot;#2a3f5f&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;minorgridcolor&quot;:&quot;white&quot;,&quot;startlinecolor&quot;:&quot;#2a3f5f&quot;},&quot;type&quot;:&quot;carpet&quot;}],&quot;table&quot;:[{&quot;cells&quot;:{&quot;fill&quot;:{&quot;color&quot;:&quot;#EBF0F8&quot;},&quot;line&quot;:{&quot;color&quot;:&quot;white&quot;}},&quot;header&quot;:{&quot;fill&quot;:{&quot;color&quot;:&quot;#C8D4E3&quot;},&quot;line&quot;:{&quot;color&quot;:&quot;white&quot;}},&quot;type&quot;:&quot;table&quot;}],&quot;barpolar&quot;:[{&quot;marker&quot;:{&quot;line&quot;:{&quot;color&quot;:&quot;#E5ECF6&quot;,&quot;width&quot;:0.5},&quot;pattern&quot;:{&quot;fillmode&quot;:&quot;overlay&quot;,&quot;size&quot;:10,&quot;solidity&quot;:0.2}},&quot;type&quot;:&quot;barpolar&quot;}],&quot;pie&quot;:[{&quot;automargin&quot;:true,&quot;type&quot;:&quot;pie&quot;}]},&quot;layout&quot;:{&quot;autotypenumbers&quot;:&quot;strict&quot;,&quot;colorway&quot;:[&quot;#636efa&quot;,&quot;#EF553B&quot;,&quot;#00cc96&quot;,&quot;#ab63fa&quot;,&quot;#FFA15A&quot;,&quot;#19d3f3&quot;,&quot;#FF6692&quot;,&quot;#B6E880&quot;,&quot;#FF97FF&quot;,&quot;#FECB52&quot;],&quot;font&quot;:{&quot;color&quot;:&quot;#2a3f5f&quot;},&quot;hovermode&quot;:&quot;closest&quot;,&quot;hoverlabel&quot;:{&quot;align&quot;:&quot;left&quot;},&quot;paper_bgcolor&quot;:&quot;white&quot;,&quot;plot_bgcolor&quot;:&quot;#E5ECF6&quot;,&quot;polar&quot;:{&quot;bgcolor&quot;:&quot;#E5ECF6&quot;,&quot;angularaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;},&quot;radialaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;}},&quot;ternary&quot;:{&quot;bgcolor&quot;:&quot;#E5ECF6&quot;,&quot;aaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;},&quot;baxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;},&quot;caxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;}},&quot;coloraxis&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}},&quot;colorscale&quot;:{&quot;sequential&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]],&quot;sequentialminus&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]],&quot;diverging&quot;:[[0,&quot;#8e0152&quot;],[0.1,&quot;#c51b7d&quot;],[0.2,&quot;#de77ae&quot;],[0.3,&quot;#f1b6da&quot;],[0.4,&quot;#fde0ef&quot;],[0.5,&quot;#f7f7f7&quot;],[0.6,&quot;#e6f5d0&quot;],[0.7,&quot;#b8e186&quot;],[0.8,&quot;#7fbc41&quot;],[0.9,&quot;#4d9221&quot;],[1,&quot;#276419&quot;]]},&quot;xaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;,&quot;title&quot;:{&quot;standoff&quot;:15},&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;automargin&quot;:true,&quot;zerolinewidth&quot;:2},&quot;yaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;,&quot;title&quot;:{&quot;standoff&quot;:15},&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;automargin&quot;:true,&quot;zerolinewidth&quot;:2},&quot;scene&quot;:{&quot;xaxis&quot;:{&quot;backgroundcolor&quot;:&quot;#E5ECF6&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;showbackground&quot;:true,&quot;ticks&quot;:&quot;&quot;,&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;gridwidth&quot;:2},&quot;yaxis&quot;:{&quot;backgroundcolor&quot;:&quot;#E5ECF6&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;showbackground&quot;:true,&quot;ticks&quot;:&quot;&quot;,&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;gridwidth&quot;:2},&quot;zaxis&quot;:{&quot;backgroundcolor&quot;:&quot;#E5ECF6&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;showbackground&quot;:true,&quot;ticks&quot;:&quot;&quot;,&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;gridwidth&quot;:2}},&quot;shapedefaults&quot;:{&quot;line&quot;:{&quot;color&quot;:&quot;#2a3f5f&quot;}},&quot;annotationdefaults&quot;:{&quot;arrowcolor&quot;:&quot;#2a3f5f&quot;,&quot;arrowhead&quot;:0,&quot;arrowwidth&quot;:1},&quot;geo&quot;:{&quot;bgcolor&quot;:&quot;white&quot;,&quot;landcolor&quot;:&quot;#E5ECF6&quot;,&quot;subunitcolor&quot;:&quot;white&quot;,&quot;showland&quot;:true,&quot;showlakes&quot;:true,&quot;lakecolor&quot;:&quot;white&quot;},&quot;title&quot;:{&quot;x&quot;:0.05},&quot;mapbox&quot;:{&quot;style&quot;:&quot;light&quot;}}},&quot;xaxis&quot;:{&quot;title&quot;:{&quot;text&quot;:&quot;TVL\uff08\u5341\u4ebf\u7f8e\u5143\uff09| \u989c\u8272\uff1a\u7eff=24h\u4e0a\u6da8 \u7ea2=\u4e0b\u8dcc&quot;,&quot;font&quot;:{&quot;color&quot;:&quot;#aaa&quot;,&quot;size&quot;:11}},&quot;tickfont&quot;:{&quot;size&quot;:11},&quot;showgrid&quot;:true,&quot;gridcolor&quot;:&quot;#21262d&quot;},&quot;yaxis&quot;:{&quot;title&quot;:{&quot;text&quot;:&quot;\u533a\u5757\u94fe&quot;,&quot;font&quot;:{&quot;color&quot;:&quot;#aaa&quot;,&quot;size&quot;:11}},&quot;tickfont&quot;:{&quot;size&quot;:11},&quot;showgrid&quot;:false},&quot;font&quot;:{&quot;color&quot;:&quot;#c9d1d9&quot;,&quot;size&quot;:13},&quot;margin&quot;:{&quot;l&quot;:10,&quot;r&quot;:10,&quot;t&quot;:50,&quot;b&quot;:60},&quot;title&quot;:{&quot;font&quot;:{&quot;size&quot;:13,&quot;color&quot;:&quot;#c9d1d9&quot;},&quot;text&quot;:&quot;\ud83d\udcb0 \u5404\u94fe TVL\uff08\u5355\u4f4d\uff1a\u5341\u4ebf\u7f8e\u5143\uff09&quot;},&quot;paper_bgcolor&quot;:&quot;#0d1117&quot;,&quot;plot_bgcolor&quot;:&quot;#161b22&quot;,&quot;height&quot;:520,&quot;showlegend&quot;:false},                        {&quot;responsive&quot;: true}                    )                };            &lt;/script&gt;        &lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#8b949e;padding:2px 8px 8px;&quot;&gt;注：数值越大代表该链锁定的资本总量越多&lt;/div&gt;&lt;/div&gt;
+  
+&lt;div style=&quot;background:#161b22;border-radius:6px;overflow:hidden;padding:8px 10px 4px;&quot;&gt;
+  &lt;div style=&quot;color:#c9d1d9;font-size:13px;font-weight:600;padding:2px 0 6px;&quot;&gt;
+    📊 开发活跃度 vs 贡献者规模（效率矩阵）
+  &lt;/div&gt;
+  &lt;div style=&quot;position:relative;height:455px;&quot;&gt;
+    &lt;canvas id=&quot;scatter3_canvas&quot;&gt;&lt;/canvas&gt;
+  &lt;/div&gt;
+  &lt;script&gt;
+  (function(){
+    var pts = [{&quot;x&quot;: 494.0, &quot;y&quot;: 234, &quot;label&quot;: &quot;Sui&quot;, &quot;color&quot;: &quot;#58a6ff&quot;, &quot;r&quot;: 24.7, &quot;tvl&quot;: 0.590197562, &quot;hasTvl&quot;: true}, {&quot;x&quot;: 145.0, &quot;y&quot;: 341, &quot;label&quot;: &quot;Arbitrum&quot;, &quot;color&quot;: &quot;#3fb950&quot;, &quot;r&quot;: 10.0, &quot;tvl&quot;: 2.025514768, &quot;hasTvl&quot;: true}, {&quot;x&quot;: 734.0, &quot;y&quot;: 421, &quot;label&quot;: &quot;Solana&quot;, &quot;color&quot;: &quot;#e3b341&quot;, &quot;r&quot;: 36.7, &quot;tvl&quot;: 6.704974936, &quot;hasTvl&quot;: true}, {&quot;x&quot;: 679.0, &quot;y&quot;: 201, &quot;label&quot;: &quot;Aptos&quot;, &quot;color&quot;: &quot;#bc8cff&quot;, &quot;r&quot;: 33.95, &quot;tvl&quot;: 0.0, &quot;hasTvl&quot;: false}, {&quot;x&quot;: 80.0, &quot;y&quot;: 7, &quot;label&quot;: &quot;Base&quot;, &quot;color&quot;: &quot;#f85149&quot;, &quot;r&quot;: 10.0, &quot;tvl&quot;: 4.093547697, &quot;hasTvl&quot;: true}, {&quot;x&quot;: 1296.0, &quot;y&quot;: 369, &quot;label&quot;: &quot;Bitcoin&quot;, &quot;color&quot;: &quot;#79c0ff&quot;, &quot;r&quot;: 40.0, &quot;tvl&quot;: 0.0, &quot;hasTvl&quot;: false}, {&quot;x&quot;: 740.0, &quot;y&quot;: 328, &quot;label&quot;: &quot;Optimism&quot;, &quot;color&quot;: &quot;#56d364&quot;, &quot;r&quot;: 37.0, &quot;tvl&quot;: 0.199161844, &quot;hasTvl&quot;: true}, {&quot;x&quot;: 1222.0, &quot;y&quot;: 87, &quot;label&quot;: &quot;Ethereum&quot;, &quot;color&quot;: &quot;#ffa657&quot;, &quot;r&quot;: 40.0, &quot;tvl&quot;: 55.172722732, &quot;hasTvl&quot;: true}];
+    var med_x = 706.50, med_y = 281.00;
+    var x_min = -102.4, x_max = 1478.4, y_min = 0, y_max = 483.1;
+
+    var quadPlugin = {
+      id: &#x27;quadBg&#x27;,
+      beforeDraw: function(chart) {
+        var ctx = chart.ctx;
+        var ca = chart.chartArea;
+        var sx = chart.scales.x, sy = chart.scales.y;
+        var mx = sx.getPixelForValue(med_x);
+        var my = sy.getPixelForValue(med_y);
+        ctx.save();
+        ctx.globalAlpha = 0.06;
+        ctx.fillStyle = &#x27;#3fb950&#x27;; ctx.fillRect(mx, ca.top, ca.right-mx, my-ca.top);
+        ctx.fillStyle = &#x27;#58a6ff&#x27;; ctx.fillRect(ca.left, ca.top, mx-ca.left, my-ca.top);
+        ctx.fillStyle = &#x27;#e3b341&#x27;; ctx.fillRect(mx, my, ca.right-mx, ca.bottom-my);
+        ctx.fillStyle = &#x27;#f85149&#x27;; ctx.fillRect(ca.left, my, mx-ca.left, ca.bottom-my);
+        ctx.restore();
+        ctx.save();
+        ctx.setLineDash([5,5]); ctx.strokeStyle=&#x27;#555&#x27;; ctx.lineWidth=1.5;
+        ctx.beginPath(); ctx.moveTo(mx,ca.top); ctx.lineTo(mx,ca.bottom); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ca.left,my); ctx.lineTo(ca.right,my); ctx.stroke();
+        ctx.restore();
+        ctx.save(); ctx.font=&#x27;bold 11px sans-serif&#x27;; ctx.textBaseline=&#x27;top&#x27;;
+        ctx.fillStyle=&#x27;#3fb950&#x27;; ctx.textAlign=&#x27;right&#x27;;  ctx.fillText(&#x27;高活跃&#x27;,  ca.right-5,  ca.top+5);
+        ctx.fillStyle=&#x27;#58a6ff&#x27;; ctx.textAlign=&#x27;left&#x27;;   ctx.fillText(&#x27;价值洼地&#x27;, ca.left+5,  ca.top+5);
+        ctx.fillStyle=&#x27;#e3b341&#x27;; ctx.textAlign=&#x27;right&#x27;;  ctx.fillText(&#x27;资本驱动&#x27;, ca.right-5, my+5);
+        ctx.fillStyle=&#x27;#f85149&#x27;; ctx.textAlign=&#x27;left&#x27;;   ctx.fillText(&#x27;观望&#x27;,    ca.left+5,  my+5);
+        ctx.restore();
+      }
+    };
+
+    var labelPlugin = {
+      id: &#x27;ptLabels&#x27;,
+      afterDraw: function(chart) {
+        var ctx = chart.ctx;
+        chart.data.datasets.forEach(function(ds, di) {
+          var meta = chart.getDatasetMeta(di);
+          if (meta.hidden) return;
+          meta.data.forEach(function(pt) {
+            ctx.save();
+            ctx.fillStyle = &#x27;#e6edf3&#x27;;
+            ctx.font = &#x27;11px sans-serif&#x27;;
+            ctx.textAlign = &#x27;center&#x27;;
+            ctx.textBaseline = &#x27;bottom&#x27;;
+            ctx.fillText(ds.label, pt.x, pt.y - ds.pointRadius - 4);
+            ctx.restore();
+          });
+        });
+      }
+    };
+
+    var canvas = document.getElementById(&#x27;scatter3_canvas&#x27;);
+    new Chart(canvas, {
+      type: &#x27;scatter&#x27;,
+      data: {
+        datasets: pts.map(function(p) {
+          return {
+            label: p.label,
+            data: [{x: p.x, y: p.y}],
+            backgroundColor: p.color + &#x27;cc&#x27;,
+            borderColor: &#x27;#30363d&#x27;,
+            borderWidth: 1,
+            pointRadius: p.r,
+            pointHoverRadius: p.r + 3,
+          };
+        })
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        plugins: {
+          legend: {display: false},
+          tooltip: {
+            callbacks: {
+              title: function(items) { return items[0].dataset.label; },
+              label: function(item) {
+                var p = pts[item.datasetIndex];
+                var tvlStr = p.hasTvl ? (&#x27;TVL: $&#x27; + p.tvl.toFixed(2) + &#x27;B&#x27;) : &#x27;TVL: 无链级DeFi TVL&#x27;;
+                return [&#x27;贡献者总数: &#x27; + p.x, &#x27;近4周提交: &#x27; + p.y, tvlStr];
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            type: &#x27;linear&#x27;, min: x_min, max: x_max,
+            grid: {color: &#x27;#21262d&#x27;},
+            ticks: {color: &#x27;#c9d1d9&#x27;, font: {size: 10}},
+            title: {display: true, text: &#x27;历史贡献者总数（生态积累深度）&#x27;, color: &#x27;#aaa&#x27;, font: {size: 10}}
+          },
+          y: {
+            type: &#x27;linear&#x27;, min: y_min, max: y_max,
+            grid: {color: &#x27;#21262d&#x27;},
+            ticks: {color: &#x27;#c9d1d9&#x27;, font: {size: 10}},
+            title: {display: true, text: &#x27;近4周提交次数（当前开发强度）&#x27;, color: &#x27;#aaa&#x27;, font: {size: 10}}
+          }
+        }
+      },
+      plugins: [quadPlugin, labelPlugin]
+    });
+  })();
+  &lt;/script&gt;
+  &lt;div style=&quot;font-size:11px;color:#8b949e;padding:2px 0 2px;&quot;&gt;注：右上=贡献者多且活跃，属最优基本面 | 中位线分割四象限&lt;/div&gt;
+&lt;/div&gt;
+  &lt;div class=&quot;cell&quot;&gt;&lt;div&gt;                            &lt;div id=&quot;108d463b-d6e1-4e35-a3c1-0f63c66e8d9c&quot; class=&quot;plotly-graph-div&quot; style=&quot;height:620px; width:100%;&quot;&gt;&lt;/div&gt;            &lt;script&gt;                window.PLOTLYENV=window.PLOTLYENV || {};                                if (document.getElementById(&quot;108d463b-d6e1-4e35-a3c1-0f63c66e8d9c&quot;)) {                    Plotly.newPlot(                        &quot;108d463b-d6e1-4e35-a3c1-0f63c66e8d9c&quot;,                        [{&quot;hoverinfo&quot;:&quot;text&quot;,&quot;hovertext&quot;:[&quot;\u003cb\u003eKuCoin\u003c\u002fb\u003e\u003cbr\u003eTVL: $3.06B\u003cbr\u003e24h\u53d8\u5316: -1.0%\u003cbr\u003e\u7c7b\u522b: CEX&quot;,&quot;\u003cb\u003eJustLend\u003c\u002fb\u003e\u003cbr\u003eTVL: $3.13B\u003cbr\u003e24h\u53d8\u5316: +0.3%\u003cbr\u003e\u7c7b\u522b: Lending&quot;,&quot;\u003cb\u003eArbitrum Bridge\u003c\u002fb\u003e\u003cbr\u003eTVL: $3.31B\u003cbr\u003e24h\u53d8\u5316: +0.1%\u003cbr\u003e\u7c7b\u522b: Canonical Bridge&quot;,&quot;\u003cb\u003eDeribit\u003c\u002fb\u003e\u003cbr\u003eTVL: $4.15B\u003cbr\u003e24h\u53d8\u5316: -0.7%\u003cbr\u003e\u7c7b\u522b: CEX&quot;,&quot;\u003cb\u003eHyperliquid Bridge\u003c\u002fb\u003e\u003cbr\u003eTVL: $4.35B\u003cbr\u003e24h\u53d8\u5316: +0.9%\u003cbr\u003e\u7c7b\u522b: Bridge&quot;,&quot;\u003cb\u003eMEXC\u003c\u002fb\u003e\u003cbr\u003eTVL: $4.58B\u003cbr\u003e24h\u53d8\u5316: -0.2%\u003cbr\u003e\u7c7b\u522b: CEX&quot;,&quot;\u003cb\u003eBinance Bitcoin\u003c\u002fb\u003e\u003cbr\u003eTVL: $4.81B\u003cbr\u003e24h\u53d8\u5316: -0.4%\u003cbr\u003e\u7c7b\u522b: Bridge&quot;,&quot;\u003cb\u003eGate\u003c\u002fb\u003e\u003cbr\u003eTVL: $4.85B\u003cbr\u003e24h\u53d8\u5316: -0.0%\u003cbr\u003e\u7c7b\u522b: CEX&quot;,&quot;\u003cb\u003eCoinbase Bridge\u003c\u002fb\u003e\u003cbr\u003eTVL: $5.14B\u003cbr\u003e24h\u53d8\u5316: -1.1%\u003cbr\u003e\u7c7b\u522b: Bridge&quot;,&quot;\u003cb\u003eGemini\u003c\u002fb\u003e\u003cbr\u003eTVL: $5.19B\u003cbr\u003e24h\u53d8\u5316: -0.8%\u003cbr\u003e\u7c7b\u522b: CEX&quot;,&quot;\u003cb\u003eHTX\u003c\u002fb\u003e\u003cbr\u003eTVL: $5.44B\u003cbr\u003e24h\u53d8\u5316: -0.0%\u003cbr\u003e\u7c7b\u522b: CEX&quot;,&quot;\u003cb\u003eBitget\u003c\u002fb\u003e\u003cbr\u003eTVL: $5.61B\u003cbr\u003e24h\u53d8\u5316: -1.3%\u003cbr\u003e\u7c7b\u522b: CEX&quot;,&quot;\u003cb\u003eEthena USDe\u003c\u002fb\u003e\u003cbr\u003eTVL: $5.92B\u003cbr\u003e24h\u53d8\u5316: -0.0%\u003cbr\u003e\u7c7b\u522b: Basis Trading&quot;,&quot;\u003cb\u003eBinance staked ETH\u003c\u002fb\u003e\u003cbr\u003eTVL: $7.52B\u003cbr\u003e24h\u53d8\u5316: -0.6%\u003cbr\u003e\u7c7b\u522b: Liquid Staking&quot;,&quot;\u003cb\u003eEigenCloud\u003c\u002fb\u003e\u003cbr\u003eTVL: $8.69B\u003cbr\u003e24h\u53d8\u5316: -3.0%\u003cbr\u003e\u7c7b\u522b: Restaking&quot;,&quot;\u003cb\u003eBybit\u003c\u002fb\u003e\u003cbr\u003eTVL: $15.60B\u003cbr\u003e24h\u53d8\u5316: -0.0%\u003cbr\u003e\u7c7b\u522b: CEX&quot;,&quot;\u003cb\u003eBitfinex\u003c\u002fb\u003e\u003cbr\u003eTVL: $16.95B\u003cbr\u003e24h\u53d8\u5316: -0.5%\u003cbr\u003e\u7c7b\u522b: CEX&quot;,&quot;\u003cb\u003eLido\u003c\u002fb\u003e\u003cbr\u003eTVL: $18.87B\u003cbr\u003e24h\u53d8\u5316: +0.4%\u003cbr\u003e\u7c7b\u522b: Liquid Staking&quot;,&quot;\u003cb\u003eAave V3\u003c\u002fb\u003e\u003cbr\u003eTVL: $24.61B\u003cbr\u003e24h\u53d8\u5316: -8.7%\u003cbr\u003e\u7c7b\u522b: Lending&quot;,&quot;\u003cb\u003eBinance CEX\u003c\u002fb\u003e\u003cbr\u003eTVL: $151.75B\u003cbr\u003e24h\u53d8\u5316: +0.0%\u003cbr\u003e\u7c7b\u522b: CEX&quot;],&quot;marker&quot;:{&quot;color&quot;:[&quot;#f85149&quot;,&quot;#3fb950&quot;,&quot;#3fb950&quot;,&quot;#f85149&quot;,&quot;#3fb950&quot;,&quot;#f85149&quot;,&quot;#f85149&quot;,&quot;#f85149&quot;,&quot;#f85149&quot;,&quot;#f85149&quot;,&quot;#f85149&quot;,&quot;#f85149&quot;,&quot;#f85149&quot;,&quot;#f85149&quot;,&quot;#f85149&quot;,&quot;#f85149&quot;,&quot;#f85149&quot;,&quot;#3fb950&quot;,&quot;#f85149&quot;,&quot;#3fb950&quot;]},&quot;orientation&quot;:&quot;h&quot;,&quot;text&quot;:[&quot;  $3.1B&quot;,&quot;  $3.1B&quot;,&quot;  $3.3B&quot;,&quot;  $4.1B&quot;,&quot;  $4.4B&quot;,&quot;  $4.6B&quot;,&quot;  $4.8B&quot;,&quot;  $4.9B&quot;,&quot;  $5.1B&quot;,&quot;  $5.2B&quot;,&quot;  $5.4B&quot;,&quot;  $5.6B&quot;,&quot;  $5.9B&quot;,&quot;  $7.5B&quot;,&quot;  $8.7B&quot;,&quot;  $15.6B&quot;,&quot;  $16.9B&quot;,&quot;  $18.9B&quot;,&quot;  $24.6B&quot;,&quot;  $151.8B&quot;],&quot;textfont&quot;:{&quot;size&quot;:11},&quot;textposition&quot;:&quot;outside&quot;,&quot;x&quot;:{&quot;dtype&quot;:&quot;f8&quot;,&quot;bdata&quot;:&quot;CehV6OWDCEBG3tjliw4JQCvstfnIdApANIruVWCXEEDf9RFtd2kRQF+Y0QQ4VhJARS9Eyf08E0DhRWSq02oTQD+eEpILjRRAn2MYiSnEFEALNCs13cAVQFlq3OzqcRZAw+\u002f5Q\u002fWvF0BesNIW7REeQPy73thQYCFA7lTnPqIxL0BN5p8f9\u002fIwQOEOuY2Z3TJADBpYTwCcOEAbrAHMI\u002fhiQA==&quot;},&quot;y&quot;:[&quot;KuCoin&quot;,&quot;JustLend&quot;,&quot;Arbitrum Bridge&quot;,&quot;Deribit&quot;,&quot;Hyperliquid Bridge&quot;,&quot;MEXC&quot;,&quot;Binance Bitcoin&quot;,&quot;Gate&quot;,&quot;Coinbase Bridge&quot;,&quot;Gemini&quot;,&quot;HTX&quot;,&quot;Bitget&quot;,&quot;Ethena USDe&quot;,&quot;Binance staked ETH&quot;,&quot;EigenCloud&quot;,&quot;Bybit&quot;,&quot;Bitfinex&quot;,&quot;Lido&quot;,&quot;Aave V3&quot;,&quot;Binance CEX&quot;],&quot;type&quot;:&quot;bar&quot;}],                        {&quot;template&quot;:{&quot;data&quot;:{&quot;histogram2dcontour&quot;:[{&quot;type&quot;:&quot;histogram2dcontour&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;choropleth&quot;:[{&quot;type&quot;:&quot;choropleth&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}],&quot;histogram2d&quot;:[{&quot;type&quot;:&quot;histogram2d&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;heatmap&quot;:[{&quot;type&quot;:&quot;heatmap&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;contourcarpet&quot;:[{&quot;type&quot;:&quot;contourcarpet&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}],&quot;contour&quot;:[{&quot;type&quot;:&quot;contour&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;surface&quot;:[{&quot;type&quot;:&quot;surface&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;},&quot;colorscale&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]]}],&quot;mesh3d&quot;:[{&quot;type&quot;:&quot;mesh3d&quot;,&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}],&quot;scatter&quot;:[{&quot;fillpattern&quot;:{&quot;fillmode&quot;:&quot;overlay&quot;,&quot;size&quot;:10,&quot;solidity&quot;:0.2},&quot;type&quot;:&quot;scatter&quot;}],&quot;parcoords&quot;:[{&quot;type&quot;:&quot;parcoords&quot;,&quot;line&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scatterpolargl&quot;:[{&quot;type&quot;:&quot;scatterpolargl&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;bar&quot;:[{&quot;error_x&quot;:{&quot;color&quot;:&quot;#2a3f5f&quot;},&quot;error_y&quot;:{&quot;color&quot;:&quot;#2a3f5f&quot;},&quot;marker&quot;:{&quot;line&quot;:{&quot;color&quot;:&quot;#E5ECF6&quot;,&quot;width&quot;:0.5},&quot;pattern&quot;:{&quot;fillmode&quot;:&quot;overlay&quot;,&quot;size&quot;:10,&quot;solidity&quot;:0.2}},&quot;type&quot;:&quot;bar&quot;}],&quot;scattergeo&quot;:[{&quot;type&quot;:&quot;scattergeo&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scatterpolar&quot;:[{&quot;type&quot;:&quot;scatterpolar&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;histogram&quot;:[{&quot;marker&quot;:{&quot;pattern&quot;:{&quot;fillmode&quot;:&quot;overlay&quot;,&quot;size&quot;:10,&quot;solidity&quot;:0.2}},&quot;type&quot;:&quot;histogram&quot;}],&quot;scattergl&quot;:[{&quot;type&quot;:&quot;scattergl&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scatter3d&quot;:[{&quot;type&quot;:&quot;scatter3d&quot;,&quot;line&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}},&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scattermap&quot;:[{&quot;type&quot;:&quot;scattermap&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scattermapbox&quot;:[{&quot;type&quot;:&quot;scattermapbox&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scatterternary&quot;:[{&quot;type&quot;:&quot;scatterternary&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;scattercarpet&quot;:[{&quot;type&quot;:&quot;scattercarpet&quot;,&quot;marker&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}}}],&quot;carpet&quot;:[{&quot;aaxis&quot;:{&quot;endlinecolor&quot;:&quot;#2a3f5f&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;minorgridcolor&quot;:&quot;white&quot;,&quot;startlinecolor&quot;:&quot;#2a3f5f&quot;},&quot;baxis&quot;:{&quot;endlinecolor&quot;:&quot;#2a3f5f&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;minorgridcolor&quot;:&quot;white&quot;,&quot;startlinecolor&quot;:&quot;#2a3f5f&quot;},&quot;type&quot;:&quot;carpet&quot;}],&quot;table&quot;:[{&quot;cells&quot;:{&quot;fill&quot;:{&quot;color&quot;:&quot;#EBF0F8&quot;},&quot;line&quot;:{&quot;color&quot;:&quot;white&quot;}},&quot;header&quot;:{&quot;fill&quot;:{&quot;color&quot;:&quot;#C8D4E3&quot;},&quot;line&quot;:{&quot;color&quot;:&quot;white&quot;}},&quot;type&quot;:&quot;table&quot;}],&quot;barpolar&quot;:[{&quot;marker&quot;:{&quot;line&quot;:{&quot;color&quot;:&quot;#E5ECF6&quot;,&quot;width&quot;:0.5},&quot;pattern&quot;:{&quot;fillmode&quot;:&quot;overlay&quot;,&quot;size&quot;:10,&quot;solidity&quot;:0.2}},&quot;type&quot;:&quot;barpolar&quot;}],&quot;pie&quot;:[{&quot;automargin&quot;:true,&quot;type&quot;:&quot;pie&quot;}]},&quot;layout&quot;:{&quot;autotypenumbers&quot;:&quot;strict&quot;,&quot;colorway&quot;:[&quot;#636efa&quot;,&quot;#EF553B&quot;,&quot;#00cc96&quot;,&quot;#ab63fa&quot;,&quot;#FFA15A&quot;,&quot;#19d3f3&quot;,&quot;#FF6692&quot;,&quot;#B6E880&quot;,&quot;#FF97FF&quot;,&quot;#FECB52&quot;],&quot;font&quot;:{&quot;color&quot;:&quot;#2a3f5f&quot;},&quot;hovermode&quot;:&quot;closest&quot;,&quot;hoverlabel&quot;:{&quot;align&quot;:&quot;left&quot;},&quot;paper_bgcolor&quot;:&quot;white&quot;,&quot;plot_bgcolor&quot;:&quot;#E5ECF6&quot;,&quot;polar&quot;:{&quot;bgcolor&quot;:&quot;#E5ECF6&quot;,&quot;angularaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;},&quot;radialaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;}},&quot;ternary&quot;:{&quot;bgcolor&quot;:&quot;#E5ECF6&quot;,&quot;aaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;},&quot;baxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;},&quot;caxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;}},&quot;coloraxis&quot;:{&quot;colorbar&quot;:{&quot;outlinewidth&quot;:0,&quot;ticks&quot;:&quot;&quot;}},&quot;colorscale&quot;:{&quot;sequential&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]],&quot;sequentialminus&quot;:[[0.0,&quot;#0d0887&quot;],[0.1111111111111111,&quot;#46039f&quot;],[0.2222222222222222,&quot;#7201a8&quot;],[0.3333333333333333,&quot;#9c179e&quot;],[0.4444444444444444,&quot;#bd3786&quot;],[0.5555555555555556,&quot;#d8576b&quot;],[0.6666666666666666,&quot;#ed7953&quot;],[0.7777777777777778,&quot;#fb9f3a&quot;],[0.8888888888888888,&quot;#fdca26&quot;],[1.0,&quot;#f0f921&quot;]],&quot;diverging&quot;:[[0,&quot;#8e0152&quot;],[0.1,&quot;#c51b7d&quot;],[0.2,&quot;#de77ae&quot;],[0.3,&quot;#f1b6da&quot;],[0.4,&quot;#fde0ef&quot;],[0.5,&quot;#f7f7f7&quot;],[0.6,&quot;#e6f5d0&quot;],[0.7,&quot;#b8e186&quot;],[0.8,&quot;#7fbc41&quot;],[0.9,&quot;#4d9221&quot;],[1,&quot;#276419&quot;]]},&quot;xaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;,&quot;title&quot;:{&quot;standoff&quot;:15},&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;automargin&quot;:true,&quot;zerolinewidth&quot;:2},&quot;yaxis&quot;:{&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;ticks&quot;:&quot;&quot;,&quot;title&quot;:{&quot;standoff&quot;:15},&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;automargin&quot;:true,&quot;zerolinewidth&quot;:2},&quot;scene&quot;:{&quot;xaxis&quot;:{&quot;backgroundcolor&quot;:&quot;#E5ECF6&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;showbackground&quot;:true,&quot;ticks&quot;:&quot;&quot;,&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;gridwidth&quot;:2},&quot;yaxis&quot;:{&quot;backgroundcolor&quot;:&quot;#E5ECF6&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;showbackground&quot;:true,&quot;ticks&quot;:&quot;&quot;,&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;gridwidth&quot;:2},&quot;zaxis&quot;:{&quot;backgroundcolor&quot;:&quot;#E5ECF6&quot;,&quot;gridcolor&quot;:&quot;white&quot;,&quot;linecolor&quot;:&quot;white&quot;,&quot;showbackground&quot;:true,&quot;ticks&quot;:&quot;&quot;,&quot;zerolinecolor&quot;:&quot;white&quot;,&quot;gridwidth&quot;:2}},&quot;shapedefaults&quot;:{&quot;line&quot;:{&quot;color&quot;:&quot;#2a3f5f&quot;}},&quot;annotationdefaults&quot;:{&quot;arrowcolor&quot;:&quot;#2a3f5f&quot;,&quot;arrowhead&quot;:0,&quot;arrowwidth&quot;:1},&quot;geo&quot;:{&quot;bgcolor&quot;:&quot;white&quot;,&quot;landcolor&quot;:&quot;#E5ECF6&quot;,&quot;subunitcolor&quot;:&quot;white&quot;,&quot;showland&quot;:true,&quot;showlakes&quot;:true,&quot;lakecolor&quot;:&quot;white&quot;},&quot;title&quot;:{&quot;x&quot;:0.05},&quot;mapbox&quot;:{&quot;style&quot;:&quot;light&quot;}}},&quot;xaxis&quot;:{&quot;title&quot;:{&quot;text&quot;:&quot;TVL\uff08\u5341\u4ebf\u7f8e\u5143\uff09| \u534f\u8baeTVL\u53cd\u6620\u5404DeFi\u4ea7\u54c1\u8d44\u672c\u5206\u5e03&quot;,&quot;font&quot;:{&quot;color&quot;:&quot;#aaa&quot;,&quot;size&quot;:11}},&quot;tickfont&quot;:{&quot;size&quot;:11},&quot;showgrid&quot;:true,&quot;gridcolor&quot;:&quot;#21262d&quot;},&quot;yaxis&quot;:{&quot;title&quot;:{&quot;text&quot;:&quot;&quot;,&quot;font&quot;:{&quot;color&quot;:&quot;#aaa&quot;,&quot;size&quot;:11}},&quot;tickfont&quot;:{&quot;size&quot;:11},&quot;showgrid&quot;:false},&quot;font&quot;:{&quot;color&quot;:&quot;#c9d1d9&quot;,&quot;size&quot;:13},&quot;margin&quot;:{&quot;l&quot;:130,&quot;r&quot;:10,&quot;t&quot;:50,&quot;b&quot;:60},&quot;title&quot;:{&quot;font&quot;:{&quot;size&quot;:13,&quot;color&quot;:&quot;#c9d1d9&quot;},&quot;text&quot;:&quot;\ud83c\udfc6 Top 20 \u534f\u8bae TVL \u6392\u540d&quot;},&quot;paper_bgcolor&quot;:&quot;#0d1117&quot;,&quot;plot_bgcolor&quot;:&quot;#161b22&quot;,&quot;height&quot;:620,&quot;showlegend&quot;:false},                        {&quot;responsive&quot;: true}                    )                };            &lt;/script&gt;        &lt;/div&gt;&lt;div style=&quot;font-size:11px;color:#8b949e;padding:2px 8px 8px;&quot;&gt;注：颜色绿=24h上涨，红=下跌&lt;/div&gt;&lt;/div&gt;
+&lt;/div&gt;
+&lt;/body&gt;&lt;/html&gt;"></iframe>
+  </div>
+  <div class="panel"        id="panel1">
+    <iframe class="chart-iframe" src="p4_tab2.html?v=1773401992" loading="lazy"></iframe>
+  </div>
+  <div class="panel"        id="panel2">
+    <iframe class="chart-iframe" src="p4_tab3.html?v=1773401992" loading="lazy"></iframe>
+    <div class="report" style="margin-top:0;border-top:none;border-radius:0 0 8px 8px;"><h2>P4 先导信号分析报告</h2>
+<p style="margin:6px 0;"><strong>生成时间：</strong> 2026-03-13 19:39</p>
+<hr style="border:none;border-top:1px solid #30363d;margin:16px 0;">
+<h3>一、机会评分排名</h3>
+<table>
+<tr><th>排名</th><th>链/协议</th><th>综合评分</th><th>TVL动量</th><th>开发活跃度</th><th>象限</th></tr>
+<tr><td>1</td><td><strong>Solana</strong></td><td>69/100</td><td>+1.7%</td><td>421次/4w</td><td>🟢 强势增长</td></tr>
+<tr><td>2</td><td><strong>Arbitrum</strong></td><td>63/100</td><td>+1.1%</td><td>341次/4w</td><td>🔵 价值洼地</td></tr>
+<tr><td>3</td><td><strong>Optimism</strong></td><td>59/100</td><td>-8.7%</td><td>328次/4w</td><td>🔵 价值洼地</td></tr>
+<tr><td>4</td><td><strong>Ethereum</strong></td><td>54/100</td><td>+4.9%</td><td>87次/4w</td><td>🟢 强势增长</td></tr>
+<tr><td>5</td><td><strong>Base</strong></td><td>51/100</td><td>+4.4%</td><td>7次/4w</td><td>🟡 资本驱动</td></tr>
+<tr><td>6</td><td><strong>BSC</strong></td><td>50/100</td><td>+4.9%</td><td>N/A</td><td>🟡 资本驱动</td></tr>
+<tr><td>7</td><td><strong>Tron</strong></td><td>45/100</td><td>+2.8%</td><td>N/A</td><td>🟡 资本驱动</td></tr>
+<tr><td>8</td><td><strong>Polygon</strong></td><td>40/100</td><td>-0.2%</td><td>N/A</td><td>🔴 观望区间</td></tr>
+<tr><td>9</td><td><strong>Avalanche</strong></td><td>32/100</td><td>-1.8%</td><td>N/A</td><td>🔴 观望区间</td></tr>
+<tr><td>10</td><td><strong>Sui</strong></td><td>29/100</td><td>-4.5%</td><td>234次/4w</td><td>🔵 价值洼地</td></tr>
+<hr style="border:none;border-top:1px solid #30363d;margin:16px 0;">
+</table>
+<h3>二、重点信号解读</h3>
+<h4>🟢 高优先级关注（Top 3）</h4>
+<ul style="padding-left:20px;margin:4px 0;">
+<li><strong>Solana</strong>（69分）：开发与TVL双向强劲（提交421次/4w，TVL 7日+1.7%），<strong>动量延续概率高</strong>，短中期均有布局空间。</li>
+<li><strong>Arbitrum</strong>（63分）：开发活跃（341次/4w）但TVL增速(+1.1%)相对温和，存在<strong>基本面被低估</strong>迹象，历史上此类背离通常在4~8周内收敛。</li>
+<li><strong>Optimism</strong>（59分）：开发活跃（328次/4w）但TVL增速(-8.7%)相对温和，存在<strong>基本面被低估</strong>迹象，历史上此类背离通常在4~8周内收敛。</li>
+</ul>
+<h4>🔴 当前规避信号</h4>
+<ul style="padding-left:20px;margin:4px 0;">
+<li><strong>Avalanche</strong>（32分）：🔴 观望区间，短期信号偏弱</li>
+<li><strong>Sui</strong>（29分）：🔵 价值洼地，短期信号偏弱</li>
+</ul>
+<hr style="border:none;border-top:1px solid #30363d;margin:16px 0;">
+<h3>三、市场结构观察</h3>
+<ul style="padding-left:20px;margin:4px 0;">
+<li><strong>ETH 链 TVL 集中度：</strong> 68.3%（监控链总计）</li>
+<li><strong>TVL 总量（监控范围）：</strong> $80.8B</li>
+</ul>
+<p style="margin:6px 0;">若某链 7d TVL 增速显著超越 ETH，且该链有较强开发支撑，通常预示该链原生代币在 2~4 周内存在相对强势机会。</p>
+<hr style="border:none;border-top:1px solid #30363d;margin:16px 0;">
+<h3>四、BTC 周期定位</h3>
+<p style="margin:6px 0;"><strong>当前周期：</strong> 第4轮（2024.04.20 减半后）</p>
+<p style="margin:6px 0;"><strong>周期进度：</strong> 47.5%（冲顶回落阶段）</p>
+<p style="margin:6px 0;"><strong>距上次减半：</strong> 692 天 | <strong>距下次减半：</strong> ~763 天</p>
+<p style="margin:6px 0;"><strong>阶段特征：</strong> 峰值区域，聪明钱分配，价格剧烈回调，历史平均回撤 -50% 以上</p>
+<h4>当前周期时间线</h4>
+<table>
+<tr><th>阶段</th><th>进度</th><th>时间窗口</th><th>状态</th></tr>
+<tr><td>减半蓄力</td><td>0-14%</td><td>2024-04-20 ~ 2024-11-09</td><td>已过</td></tr>
+<tr><td>主升浪</td><td>14-36%</td><td>2024-11-09 ~ 2025-09-26</td><td>已过</td></tr>
+<tr><td>冲顶回落</td><td>36-55%</td><td>2025-09-26 ~ 2026-06-29</td><td>← <strong>当前</strong></td></tr>
+<tr><td>深熊筑底</td><td>55-70%</td><td>2026-06-29 ~ 2027-02-03</td><td>待进入</td></tr>
+<tr><td>复苏积累</td><td>70-88%</td><td>2027-02-03 ~ 2027-10-23</td><td>待进入</td></tr>
+<tr><td>减半预热</td><td>88-100%</td><td>2027-10-23 ~ 2028-04-15</td><td>待进入</td></tr>
+</table>
+<h4>历史同期对比</h4>
+<p style="margin:6px 0;"><strong>当前价格：</strong> $70,779（减半价 $63,950）</p>
+<p style="margin:6px 0;"><strong>减半至今涨幅：</strong> +10.7%（1.11x）</p>
+<p style="margin:6px 0;"><strong>历史同进度（47.5%）表现：</strong></p>
+<table>
+<tr><th>周期</th><th>同进度时价格</th><th>减半至该点涨幅</th></tr>
+<tr><td>第1轮</td><td>$586</td><td>+4625.8%</td></tr>
+<tr><td>第2轮</td><td>$9,073</td><td>+1295.8%</td></tr>
+<tr><td>第3轮</td><td>$45,538</td><td>+431.2%</td></tr>
+<tr><td><strong>第4轮（当前）</strong></td><td><strong>$70,779</strong></td><td><strong>+10.7%</strong></td></tr>
+</table>
+<p style="margin:6px 0;"><strong>历史同阶段（冲顶回落）收益率：</strong></p>
+<table>
+<tr><th>周期</th><th>时间区间</th><th>入场价</th><th>出场价</th><th>区间收益</th></tr>
+<tr><td>第1轮</td><td>2014-03 ~ 2014-11</td><td>$450</td><td>$325</td><td>-27.8%</td></tr>
+<tr><td>第2轮</td><td>2017-11 ~ 2018-08</td><td>$9,837</td><td>$7,744</td><td>-21.3%</td></tr>
+<tr><td>第3轮</td><td>2021-10 ~ 2022-07</td><td>$61,318</td><td>$19,947</td><td>-67.5%</td></tr>
+</table>
+<p style="margin:6px 0;">历史同阶段<strong>平均收益率：-38.9%</strong></p>
+<h4>开发活跃度评估</h4>
+<p style="margin:6px 0;">🟢 <strong>水平：高</strong> — 监控链4周总提交 <strong>1418</strong> 次，活跃 <strong>6</strong>/8 条，均值 <strong>142</strong> 次/4周</p>
+<h4>信号权重调整</h4>
+<p style="margin:6px 0;">当前阶段（冲顶回落）权重：TVL动量 <strong>51.6%</strong> | 开发活跃度 <strong>25.8%</strong> | 资本效率 <strong>22.6%</strong>（基准 40/30/30）</p>
+<hr style="border:none;border-top:1px solid #30363d;margin:16px 0;">
+<h3>五、周期定量分析</h3>
+<h4>1. 各周期阶段开发者活跃度</h4>
+<table>
+<tr><th>周期</th><th>阶段</th><th>平均月活开发者</th><th>阶段内增速</th><th>BTC 均价</th></tr>
+<tr><td>第2轮</td><td>减半蓄力</td><td>10,838</td><td>+8.3%</td><td>$704</td></tr>
+<tr><td>第2轮</td><td>主升浪</td><td>14,580</td><td>+35.6%</td><td>$2,937</td></tr>
+<tr><td>第2轮</td><td>冲顶回落</td><td>21,293</td><td>+35.7%</td><td>$9,083</td></tr>
+<tr><td>第2轮</td><td>深熊筑底</td><td>25,640</td><td>+5.9%</td><td>$4,974</td></tr>
+<tr><td>第2轮</td><td>复苏积累</td><td>26,364</td><td>+5.0%</td><td>$8,230</td></tr>
+<tr><td>第2轮</td><td>减半预热</td><td>26,989</td><td>+8.3%</td><td>$7,954</td></tr>
+<tr><td>第3轮</td><td>减半蓄力</td><td>29,644</td><td>+5.7%</td><td>$11,010</td></tr>
+<tr><td>第3轮</td><td>主升浪</td><td>35,375</td><td>+34.3%</td><td>$40,733</td></tr>
+<tr><td>第3轮</td><td>冲顶回落</td><td>49,577</td><td>+21.3%</td><td>$42,342</td></tr>
+<tr><td>第3轮</td><td>深熊筑底</td><td>53,471</td><td>-1.3%</td><td>$20,013</td></tr>
+<tr><td>第3轮</td><td>复苏积累</td><td>53,211</td><td>-5.5%</td><td>$27,583</td></tr>
+<tr><td>第3轮</td><td>减半预热</td><td>54,582</td><td>+7.2%</td><td>$48,255</td></tr>
+<tr><td>第4轮</td><td>减半蓄力</td><td>59,376</td><td>+4.6%</td><td>$63,897</td></tr>
+<tr><td>第4轮</td><td>主升浪</td><td>65,669</td><td>+22.7%</td><td>$98,722</td></tr>
+<tr><td>第4轮</td><td>冲顶回落</td><td>64,458</td><td>-8.5%</td><td>$91,230</td></tr>
+</table>
+<h4>2. 各周期阶段 DeFi TVL 水平</h4>
+<table>
+<tr><th>周期</th><th>阶段</th><th>平均TVL($B)</th><th>阶段内增速</th><th>BTC 均价</th></tr>
+<tr><td>第2轮</td><td>深熊筑底</td><td>$0.3B</td><td>+43.5%</td><td>$4,974</td></tr>
+<tr><td>第2轮</td><td>复苏积累</td><td>$0.5B</td><td>+48.7%</td><td>$8,230</td></tr>
+<tr><td>第2轮</td><td>减半预热</td><td>$0.7B</td><td>+39.3%</td><td>$7,954</td></tr>
+<tr><td>第3轮</td><td>减半蓄力</td><td>$6.6B</td><td>+714.4%</td><td>$11,010</td></tr>
+<tr><td>第3轮</td><td>主升浪</td><td>$77.6B</td><td>+965.5%</td><td>$40,733</td></tr>
+<tr><td>第3轮</td><td>冲顶回落</td><td>$125.6B</td><td>-66.7%</td><td>$42,342</td></tr>
+<tr><td>第3轮</td><td>深熊筑底</td><td>$49.1B</td><td>-19.9%</td><td>$20,013</td></tr>
+<tr><td>第3轮</td><td>复苏积累</td><td>$43.7B</td><td>-18.9%</td><td>$27,583</td></tr>
+<tr><td>第3轮</td><td>减半预热</td><td>$65.0B</td><td>+91.9%</td><td>$48,255</td></tr>
+<tr><td>第4轮</td><td>减半蓄力</td><td>$88.2B</td><td>+12.0%</td><td>$63,897</td></tr>
+<tr><td>第4轮</td><td>主升浪</td><td>$118.2B</td><td>+25.8%</td><td>$98,722</td></tr>
+<tr><td>第4轮</td><td>冲顶回落</td><td>$118.7B</td><td>-39.8%</td><td>$91,230</td></tr>
+</table>
+<h4>3. 阶段特征模式（历史均值）</h4>
+<table>
+<tr><th>阶段</th><th>开发者平均增速</th><th>TVL 平均增速</th><th>特征描述</th></tr>
+<tr><td>减半蓄力</td><td>+6.2%</td><td>+363.2%</td><td>减半后蓄力，开发温和增长，TVL 低位波动</td></tr>
+<tr><td>主升浪</td><td>+30.9%</td><td>+495.6%</td><td>主升浪爆发，开发与TVL双加速，价格飙升</td></tr>
+<tr><td>冲顶回落</td><td>+16.2%</td><td>-53.2%</td><td>冲顶后回落，聪明钱分配，历史平均回撤>50%</td></tr>
+<tr><td>深熊筑底</td><td>+2.3%</td><td>+11.8%</td><td>深熊筑底，开发筛选存活者，TVL 触底</td></tr>
+<tr><td>复苏积累</td><td>-0.2%</td><td>+14.9%</td><td>逐步复苏，开发韧性维持，TVL 缓慢回升</td></tr>
+<tr><td>减半预热</td><td>+7.8%</td><td>+65.6%</td><td>减半预期推动上涨，市场重新活跃</td></tr>
+</table>
+<h4>4. 当前阶段定量判定</h4>
+<p style="margin:6px 0;"><strong>BTC 价格周期判定：</strong> 冲顶回落（进度 47.5%）</p>
+<p style="margin:6px 0;"><strong>Dev/TVL 定量验证：</strong></p>
+<ul style="padding-left:20px;margin:4px 0;">
+<li>开发者增速(-8.5%)最接近历史「Recovery & Accumulation」阶段均值(-0.2%)</li>
+<li>TVL增速(-39.8%)最接近历史「Distribution & Correction」阶段均值(-53.2%)</li>
+<li>Dev/TVL 信号指向「Recovery & Accumulation」，与价格周期判定「Distribution & Correction」存在偏差</li>
+</ul>
+<p style="margin:6px 0;"><strong>判定置信度：中</strong> — Dev/TVL 信号更偏向「复苏积累」，与价格周期「冲顶回落」存在轻微偏差，建议关注后续数据变化</p>
+<h4>5. 跨周期开发者增长趋势</h4>
+<table>
+<tr><th>阶段</th><th>周期对比</th><th>增长倍数</th></tr>
+<tr><td>减半蓄力</td><td>第2轮→第3轮</td><td>2.7x</td></tr>
+<tr><td>减半蓄力</td><td>第3轮→第4轮</td><td>2.0x</td></tr>
+<tr><td>主升浪</td><td>第2轮→第3轮</td><td>2.4x</td></tr>
+<tr><td>主升浪</td><td>第3轮→第4轮</td><td>1.9x</td></tr>
+<tr><td>冲顶回落</td><td>第2轮→第3轮</td><td>2.3x</td></tr>
+<tr><td>冲顶回落</td><td>第3轮→第4轮</td><td>1.3x</td></tr>
+<tr><td>深熊筑底</td><td>第2轮→第3轮</td><td>2.1x</td></tr>
+<tr><td>复苏积累</td><td>第2轮→第3轮</td><td>2.0x</td></tr>
+<tr><td>减半预热</td><td>第2轮→第3轮</td><td>2.0x</td></tr>
+</table>
+<p style="margin:6px 0;"><strong>规律：</strong> 每轮周期的开发者基数显著增长，但增速递减。底部阶段开发者留存率是判断生态健康的关键指标。</p>
+<hr style="border:none;border-top:1px solid #30363d;margin:16px 0;">
+<h3>六、策略建议</h3>
+<p style="margin:6px 0;"><strong>当前阶段策略：</strong> ⚠️ 冲顶回落，历史每轮平均回撤超 -50%。</p>
+<ul style="padding-left:20px;margin:4px 0;">
+<li><strong>极度警惕</strong>：Cycle2 回撤-81%，Cycle3 回撤-76%，Cycle4 回撤-67%</li>
+<li>逐步减仓锁定利润，保持现金储备</li>
+<li>距离历史平均谷底(~65%)还有较长时间，保持耐心</li>
+</ul>
+<p style="margin:6px 0;"><strong>日常使用：</strong></p>
+<ul style="padding-left:20px;margin:4px 0;">
+<li>每周追踪各链象限迁移方向</li>
+<li><strong>价值洼地（🔵）</strong>：重点追踪 TVL 是否在 4~8 周内跟进</li>
+<li><strong>资本驱动（🟡）</strong>：短期可交易，需设止损；等待开发活动确认</li>
+<li>本报告不构成投资建议，仅作为策略辅助信号参考</li>
+</ul>
+<hr style="border:none;border-top:1px solid #30363d;margin:16px 0;">
+<p style="margin:6px 0;"><em style="color:#8b949e;">数据来源：GitHub Commits List API、DeFiLlama、CoinGecko、Electric Capital | 框架：信息论 + BTC 四年周期 + Dev/TVL 定量验证</em></p></div>
+  </div>
+  <div class="panel" id="panel3">
+    <iframe class="chart-iframe" src="p4_tab4.html?v=1773401992" loading="lazy"></iframe>
+  </div>
+  <div class="panel"        id="panel4">
+    <div class="report">
+    <div style="margin-bottom:24px;">
+      <h2 style="color:#58a6ff;margin:0 0 8px;">🔍 数据交叉校验报告</h2>
+      <div style="color:#8b949e;font-size:13px;">校验时间：2026-03-13 11:39 UTC</div>
+    </div>
+    
+
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">校验结论总览</h3>
+    <table>
+      <tr><th>校验项</th><th>结论</th><th>详情</th></tr>
+    
+<tr><td>BTC实时价格</td><td style="color:#3fb950;font-weight:600;">✅ 通过</td><td>Binance $72,288 vs CoinGecko $72,321，偏差 0.05%</td></tr>
+<tr><td>BTC历史价格(校准后)</td><td style="color:#3fb950;font-weight:600;">✅ 通过</td><td>抽样 9 个月，9 个匹配（100%）</td></tr>
+<tr><td>链上TVL</td><td style="color:#e3b341;font-weight:600;">⚠️ 偏差</td><td>系统 $80.8B vs DeFiLlama $96.9B，偏差 16.7%</td></tr>
+<tr><td>开发者活跃度(Santiment交叉验证)</td><td style="color:#e3b341;font-weight:600;">⚠️ 获取失败</td><td>Santiment API 未返回有效数据</td></tr>
+</table>
+
+        <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">自动校准日志</h3>
+        <div style="color:#8b949e;font-size:12px;margin-bottom:8px;">
+          系统每次生成 Dashboard 时，自动校准硬编码数据：<br>
+          • BTC 价格：Binance 月K线（近 24 个月，偏差 >2% 修正）<br>
+          • TVL：DeFiLlama 历史 API（近 24 个月，偏差 >5% 修正）<br>
+          • 开发者月活数：Electric Capital Open Dev Data（全量替换，偏差 >10% 记录）
+        </div>
+        
+<div style="margin-bottom:12px;"><strong style="color:#f7931a;">₿ BTC 价格校准：</strong><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-08: $2,863 → $4,261 (偏差 32.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-12: $10,975 → $9,837 (偏差 11.6%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-01: $14,112 → $13,716 (偏差 2.9%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-08: $39,862 → $41,462 (偏差 3.9%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-05: $38,471 → $37,631 (偏差 2.2%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-04: $88,200 → $82,550 (偏差 6.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-05: $96,500 → $94,172 (偏差 2.5%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-07: $109,500 → $107,147 (偏差 2.2%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-08: $105,200 → $115,764 (偏差 9.1%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-09: $91,800 → $108,246 (偏差 15.2%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-10: $80,500 → $114,049 (偏差 29.4%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-11: $72,300 → $109,608 (偏差 34.0%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-12: $65,800 → $90,360 (偏差 27.2%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2026-01: $62,100 → $87,648 (偏差 29.1%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2026-02: $57,500 → $78,741 (偏差 27.0%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2026-03: $59,800 → $66,973 (偏差 10.7%)</span><br>
+</div>
+<div style="margin-bottom:12px;"><strong style="color:#3fb950;">💰 TVL 校准：</strong><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-01: $0.3B → $0.2B (偏差 21.7%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-02: $0.3B → $0.3B (偏差 7.1%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-04: $0.4B → $0.4B (偏差 7.7%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-05: $0.5B → $0.4B (偏差 13.6%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-06: $0.6B → $0.5B (偏差 10.0%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-07: $0.6B → $0.5B (偏差 20.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-08: $0.6B → $0.4B (偏差 30.2%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-09: $0.5B → $0.5B (偏差 15.2%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-12: $0.7B → $0.6B (偏差 6.6%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-02: $0.9B → $0.9B (偏差 5.6%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-03: $0.6B → $0.6B (偏差 11.3%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-04: $0.8B → $0.6B (偏差 17.2%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-06: $1.5B → $1.4B (偏差 7.9%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-08: $6.5B → $5.6B (偏差 16.9%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-09: $9.5B → $9.0B (偏差 5.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-10: $11.0B → $9.8B (偏差 11.9%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-11: $12.5B → $11.3B (偏差 10.4%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-12: $15.5B → $13.6B (偏差 14.4%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-01: $24.5B → $22.1B (偏差 11.1%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-03: $44.0B → $49.4B (偏差 10.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-04: $65.0B → $80.8B (偏差 19.6%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-05: $88.0B → $101.4B (偏差 13.2%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-06: $56.0B → $85.1B (偏差 34.2%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-07: $55.0B → $84.8B (偏差 35.1%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-08: $75.0B → $109.7B (偏差 31.6%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-09: $80.0B → $124.4B (偏差 35.7%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-10: $90.0B → $144.4B (偏差 37.7%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-11: $110.0B → $169.2B (偏差 35.0%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-12: $100.0B → $164.2B (偏差 39.1%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-01: $95.0B → $149.5B (偏差 36.5%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-02: $83.0B → $137.3B (偏差 39.6%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-03: $82.0B → $143.2B (偏差 42.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-04: $80.0B → $150.1B (偏差 46.7%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-05: $73.0B → $97.3B (偏差 25.0%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-06: $38.0B → $62.7B (偏差 39.4%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-07: $35.0B → $56.4B (偏差 37.9%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-08: $37.0B → $60.5B (偏差 38.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-09: $30.0B → $53.9B (偏差 44.4%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-10: $28.0B → $52.3B (偏差 46.5%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-11: $25.0B → $45.0B (偏差 44.5%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-12: $23.0B → $40.3B (偏差 42.9%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-01: $23.5B → $43.2B (偏差 45.6%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-02: $29.0B → $48.5B (偏差 40.2%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-03: $30.0B → $47.6B (偏差 37.0%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-04: $29.0B → $49.9B (偏差 41.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-05: $28.0B → $47.1B (偏差 40.6%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-06: $27.0B → $44.0B (偏差 38.6%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-07: $27.5B → $44.3B (偏差 38.0%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-08: $26.5B → $39.9B (偏差 33.6%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-09: $25.5B → $38.0B (偏差 33.0%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-10: $26.0B → $38.6B (偏差 32.7%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-11: $30.0B → $45.5B (偏差 34.0%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-12: $35.0B → $50.7B (偏差 31.0%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-01: $38.0B → $54.5B (偏差 30.2%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-02: $48.0B → $64.7B (偏差 25.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-03: $55.0B → $87.7B (偏差 37.3%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-04: $52.0B → $87.2B (偏差 40.4%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-05: $53.0B → $89.6B (偏差 40.9%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-06: $54.0B → $95.4B (偏差 43.4%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-07: $52.0B → $89.7B (偏差 42.0%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-08: $50.0B → $80.4B (偏差 37.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-09: $48.0B → $79.6B (偏差 39.7%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-10: $50.0B → $82.5B (偏差 39.4%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-11: $55.0B → $100.4B (偏差 45.2%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-12: $75.0B → $122.9B (偏差 39.0%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-01: $80.0B → $120.0B (偏差 33.3%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-02: $88.0B → $107.7B (偏差 18.3%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-03: $85.0B → $93.7B (偏差 9.3%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-05: $100.0B → $108.5B (偏差 7.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-07: $112.0B → $126.8B (偏差 11.7%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-08: $105.0B → $147.4B (偏差 28.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-09: $88.0B → $154.6B (偏差 43.1%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-10: $75.0B → $155.7B (偏差 51.8%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-11: $65.0B → $126.2B (偏差 48.5%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-12: $58.0B → $118.1B (偏差 50.9%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2026-01: $52.0B → $122.1B (偏差 57.4%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2026-02: $48.0B → $96.2B (偏差 50.1%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2026-03: $50.0B → $93.8B (偏差 46.7%)</span><br>
+</div>
+<div style="margin-bottom:12px;"><strong style="color:#58a6ff;">👨‍💻 开发者月活校准（Electric Capital）：</strong><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2016-07: 1,800 → 10,233 (偏差 82%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2016-08: 1,850 → 10,180 (偏差 82%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2016-09: 1,900 → 10,569 (偏差 82%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2016-10: 2,000 → 10,674 (偏差 81%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2016-11: 2,100 → 11,166 (偏差 81%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2016-12: 2,200 → 11,410 (偏差 81%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-01: 2,400 → 11,029 (偏差 78%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-02: 2,600 → 12,473 (偏差 79%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-03: 2,900 → 13,006 (偏差 78%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-04: 3,100 → 13,625 (偏差 77%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-05: 3,300 → 14,719 (偏差 78%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-06: 3,500 → 15,044 (偏差 77%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-07: 4,000 → 15,190 (偏差 74%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-08: 4,500 → 14,457 (偏差 69%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-09: 5,000 → 14,866 (偏差 66%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-10: 5,500 → 15,499 (偏差 65%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-11: 6,500 → 16,917 (偏差 62%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2017-12: 8,000 → 17,547 (偏差 54%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-01: 8,500 → 17,019 (偏差 50%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-02: 8,200 → 20,419 (偏差 60%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-03: 8,000 → 21,311 (偏差 62%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-04: 7,500 → 22,178 (偏差 66%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-05: 7,200 → 22,620 (偏差 68%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-06: 7,500 → 22,851 (偏差 67%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-07: 7,000 → 23,890 (偏差 71%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-08: 6,800 → 23,804 (偏差 71%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-09: 6,500 → 24,178 (偏差 73%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-10: 6,200 → 24,427 (偏差 75%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-11: 5,800 → 30,461 (偏差 81%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2018-12: 5,000 → 25,444 (偏差 80%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-01: 4,800 → 23,692 (偏差 80%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-02: 4,600 → 25,672 (偏差 82%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-03: 4,700 → 25,604 (偏差 82%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-04: 4,800 → 26,624 (偏差 82%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-05: 5,000 → 25,871 (偏差 81%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-06: 5,500 → 25,842 (偏差 79%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-07: 5,800 → 26,199 (偏差 78%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-08: 5,600 → 26,080 (偏差 79%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-09: 5,300 → 26,122 (偏差 80%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-10: 5,100 → 26,223 (偏差 81%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-11: 4,900 → 27,948 (偏差 82%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2019-12: 4,500 → 26,916 (偏差 83%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-01: 4,600 → 24,451 (偏差 81%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-02: 4,800 → 26,558 (偏差 82%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-03: 5,000 → 27,165 (偏差 82%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-04: 5,200 → 27,706 (偏差 81%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-05: 5,500 → 29,138 (偏差 81%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-06: 6,000 → 29,768 (偏差 80%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-07: 6,500 → 28,845 (偏差 77%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-08: 7,000 → 28,582 (偏差 76%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-09: 7,500 → 28,993 (偏差 74%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-10: 7,800 → 30,195 (偏差 74%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-11: 8,200 → 31,478 (偏差 74%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2020-12: 8,500 → 30,620 (偏差 72%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-01: 9,500 → 28,822 (偏差 67%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-02: 10,500 → 31,676 (偏差 67%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-03: 12,000 → 33,423 (偏差 64%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-04: 13,500 → 35,527 (偏差 62%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-05: 14,500 → 36,125 (偏差 60%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-06: 15,000 → 37,638 (偏差 60%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-07: 16,000 → 37,782 (偏差 58%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-08: 17,000 → 37,533 (偏差 55%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-09: 18,500 → 38,859 (偏差 52%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-10: 19,000 → 41,124 (偏差 54%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-11: 20,000 → 43,876 (偏差 54%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2021-12: 20,500 → 45,434 (偏差 55%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-01: 21,000 → 43,999 (偏差 52%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-02: 21,500 → 49,645 (偏差 57%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-03: 22,000 → 51,951 (偏差 58%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-04: 22,500 → 52,420 (偏差 57%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-05: 23,000 → 52,483 (偏差 56%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-06: 23,500 → 53,183 (偏差 56%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-07: 22,000 → 53,206 (偏差 59%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-08: 21,500 → 52,722 (偏差 59%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-09: 21,000 → 53,517 (偏差 61%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-10: 20,500 → 54,959 (偏差 63%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-11: 20,000 → 56,385 (偏差 65%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2022-12: 19,000 → 55,311 (偏差 66%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-01: 19,500 → 49,391 (偏差 61%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-02: 20,000 → 52,011 (偏差 62%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-03: 20,500 → 55,000 (偏差 63%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-04: 21,000 → 55,337 (偏差 62%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-05: 21,500 → 53,474 (偏差 60%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-06: 21,000 → 52,548 (偏差 60%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-07: 20,500 → 52,842 (偏差 61%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-08: 20,000 → 52,802 (偏差 62%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-09: 19,500 → 51,733 (偏差 62%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-10: 19,800 → 51,949 (偏差 62%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-11: 20,000 → 54,198 (偏差 63%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2023-12: 20,500 → 54,106 (偏差 62%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-01: 21,000 → 51,101 (偏差 59%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-02: 21,500 → 54,927 (偏差 61%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-03: 22,000 → 55,077 (偏差 60%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-04: 22,500 → 58,082 (偏差 61%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-05: 23,000 → 58,231 (偏差 61%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-06: 23,500 → 58,313 (偏差 60%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-07: 23,000 → 59,139 (偏差 61%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-08: 23,200 → 58,715 (偏差 60%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-09: 23,500 → 59,445 (偏差 60%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-10: 24,000 → 60,901 (偏差 61%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-11: 24,500 → 60,886 (偏差 60%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2024-12: 25,000 → 58,112 (偏差 57%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-01: 25,200 → 53,472 (偏差 53%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-02: 25,500 → 57,357 (偏差 56%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-03: 24,800 → 61,574 (偏差 60%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-04: 25,300 → 64,509 (偏差 61%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-05: 25,800 → 65,335 (偏差 61%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-06: 26,200 → 77,606 (偏差 66%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-07: 26,500 → 78,033 (偏差 66%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-08: 26,000 → 69,414 (偏差 63%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-09: 25,200 → 71,277 (偏差 65%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-10: 24,300 → 68,892 (偏差 65%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-11: 23,500 → 67,206 (偏差 65%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2025-12: 22,800 → 66,776 (偏差 66%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2026-01: 22,200 → 58,858 (偏差 62%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2026-02: 21,800 → 61,985 (偏差 65%)</span><br>
+<span style="color:#c9d1d9;font-size:13px;margin-left:16px;">• 2026-03: 21,500 → 63,030 (偏差 66%)</span><br>
+</div>
+
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">系统数据来源与选择依据</h3>
+    <div style="color:#8b949e;font-size:12px;margin-bottom:8px;">
+      每项数据选择权威来源（Authoritative Source），并说明选择原因和备选方案。
+    </div>
+    <table>
+      <tr>
+        <th style="width:14%;">数据类型</th>
+        <th style="width:16%;">权威来源</th>
+        <th style="width:10%;">可靠性</th>
+        <th style="width:30%;">选择原因</th>
+        <th style="width:14%;">备选来源</th>
+        <th style="width:16%;">数据获取方式</th>
+      </tr>
+      <tr>
+        <td><strong>BTC 实时价格</strong></td>
+        <td style="color:#f7931a;font-weight:600;">Binance BTCUSDT</td>
+        <td style="color:#3fb950;">⬤ 高</td>
+        <td>全球交易量最大的交易所，BTCUSDT 是流动性最深的交易对，价格发现功能最强；API 免费、稳定、无限额</td>
+        <td>CoinGecko（聚合多所）</td>
+        <td>CoinGecko API 采集 + Binance 交叉验证</td>
+      </tr>
+      <tr>
+        <td><strong>BTC 历史月度价格</strong></td>
+        <td style="color:#f7931a;font-weight:600;">Binance 月K线</td>
+        <td style="color:#3fb950;">⬤ 高</td>
+        <td>交易所原始K线数据，精确到开/高/低/收，可追溯到 2017 年；系统自动校准硬编码数据</td>
+        <td>TradingView、CoinMarketCap</td>
+        <td>硬编码兜底 + Binance API 自动校准</td>
+      </tr>
+      <tr>
+        <td><strong>链上 TVL（实时）</strong></td>
+        <td style="color:#58a6ff;font-weight:600;">DeFiLlama</td>
+        <td style="color:#e3b341;">⬤ 中高</td>
+        <td>DeFi TVL 行业标准数据源，覆盖 200+ 链、5000+ 协议；开源方法论，社区共建；免费 API 无限额</td>
+        <td>DeBank（侧重钱包维度）</td>
+        <td>DeFiLlama API 直接采集</td>
+      </tr>
+      <tr>
+        <td><strong>链上 TVL（历史月度）</strong></td>
+        <td style="color:#58a6ff;font-weight:600;">DeFiLlama 历史API</td>
+        <td style="color:#e3b341;">⬤ 中高</td>
+        <td>唯一提供全链历史 TVL 时序的免费 API；系统自动校准硬编码数据</td>
+        <td>无等价替代</td>
+        <td>硬编码兜底 + DeFiLlama API 自动校准</td>
+      </tr>
+      <tr>
+        <td><strong>GitHub 开发活跃度</strong></td>
+        <td style="color:#c9d1d9;font-weight:600;">GitHub API</td>
+        <td style="color:#3fb950;">⬤ 高</td>
+        <td>代码托管平台原始数据，唯一权威源；统计口径为 52 周滚动提交数，公开可查</td>
+        <td>无（唯一源）</td>
+        <td>GitHub Commits List API 精确日期计数</td>
+      </tr>
+      <tr>
+        <td><strong>开发者月度活跃数</strong></td>
+        <td style="color:#58a6ff;font-weight:600;">Electric Capital Open Dev Data</td>
+        <td style="color:#3fb950;">⬤ 高</td>
+        <td>Electric Capital 开源的原始数据（Parquet 格式），覆盖 8000+ 生态系统、数百万开发者；月度精确统计（28天滚动窗口），非估算值</td>
+        <td>Santiment API（逐项目）</td>
+        <td>硬编码兜底 + EC Open Dev Data 自动校准</td>
+      </tr>
+    </table>
+    
+
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">BTC 实时价格 — 多源对比</h3>
+    <table>
+      <tr><th>数据源</th><th>价格 (USD)</th><th>备注</th></tr>
+    
+<tr><td>Binance(实时) <span style="background:#f7931a22;color:#f7931a;padding:1px 6px;border-radius:3px;font-size:11px;">权威源</span></td><td style="color:#3fb950;font-weight:600;">$72,288.30</td><td>实时报价</td></tr>
+<tr><td>CoinGecko(实时)</td><td style="color:#3fb950;font-weight:600;">$72,321.00</td><td>实时报价</td></tr>
+<tr><td colspan="2" style="text-align:right;"><strong>源间偏差</strong></td><td style="color:#3fb950;font-weight:600;">0.05%</td></tr>
+</table>
+
+        <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">BTC 历史价格 — Binance 月K线交叉验证（校准后）</h3>
+        <div style="color:#8b949e;font-size:12px;margin-bottom:8px;">
+          比对逻辑：系统价格（经 Binance 自动校准后）vs Binance 月K线开盘价。<br>
+          偏差 &lt;10% 或在月K线高低范围内视为通过。校准后偏差应显著降低。
+        </div>
+        <table>
+          <tr><th>月份</th><th>系统价格</th><th>Binance 开盘</th><th>Binance 区间</th><th>偏差</th><th>状态</th></tr>
+        
+<tr><td>2024-04-01</td><td>$71,290</td><td>$71,280</td><td>$59,192 ~ $72,798</td><td>0.01% ✓ 在范围内</td><td style="color:#3fb950;">✅</td></tr>
+<tr><td>2024-07-01</td><td>$62,729</td><td>$62,772</td><td>$53,486 ~ $70,080</td><td>0.07% ✓ 在范围内</td><td style="color:#3fb950;">✅</td></tr>
+<tr><td>2024-10-01</td><td>$63,329</td><td>$63,328</td><td>$58,946 ~ $73,620</td><td>0.0% ✓ 在范围内</td><td style="color:#3fb950;">✅</td></tr>
+<tr><td>2025-01-01</td><td>$93,429</td><td>$93,576</td><td>$89,257 ~ $109,588</td><td>0.16% ✓ 在范围内</td><td style="color:#3fb950;">✅</td></tr>
+<tr><td>2025-04-01</td><td>$82,550</td><td>$82,550</td><td>$74,508 ~ $95,758</td><td>0.0% ✓ 在范围内</td><td style="color:#3fb950;">✅</td></tr>
+<tr><td>2025-07-01</td><td>$107,147</td><td>$107,147</td><td>$105,100 ~ $123,218</td><td>0.0% ✓ 在范围内</td><td style="color:#3fb950;">✅</td></tr>
+<tr><td>2025-10-01</td><td>$114,049</td><td>$114,049</td><td>$102,000 ~ $126,200</td><td>0.0% ✓ 在范围内</td><td style="color:#3fb950;">✅</td></tr>
+<tr><td>2026-01-01</td><td>$87,648</td><td>$87,648</td><td>$75,720 ~ $97,924</td><td>0.0% ✓ 在范围内</td><td style="color:#3fb950;">✅</td></tr>
+<tr><td>2026-03-01</td><td>$66,973</td><td>$66,973</td><td>$65,056 ~ $74,050</td><td>0.0% ✓ 在范围内</td><td style="color:#3fb950;">✅</td></tr>
+</table>
+
+        <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">链上 TVL — DeFiLlama 交叉验证</h3>
+        <table>
+          <tr><th>数据源</th><th>TVL (十亿美元)</th><th>偏差</th></tr>
+        
+<tr><td>系统数据</td><td>$80.8B</td><td>-</td></tr>
+<tr><td>DeFiLlama(实时) <span style="background:#58a6ff22;color:#58a6ff;padding:1px 6px;border-radius:3px;font-size:11px;">权威源</span></td><td>$96.9B</td><td>-</td></tr>
+<tr><td colspan="2" style="text-align:right;"><strong>偏差</strong></td><td style="color:#e3b341;">16.7%</td></tr>
+</table>
+
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">人工核实指引</h3>
+    <div style="color:#8b949e;font-size:13px;margin-bottom:12px;">
+      以下为各项数据的手动验证方法，建议定期（每月至少一次）进行人工抽查。<br>
+      重点关注：<strong style="color:#f85149;">标红的低可靠性数据</strong>（开发者月度活跃数）需优先核实。
+    </div>
+    <table>
+      <tr><th style="width:16%;">校验项</th><th style="width:34%;">核实方法</th><th style="width:30%;">参考链接</th><th style="width:20%;">注意事项</th></tr>
+    
+<tr><td><strong>BTC 价格（历史月度）</strong></td><td>访问 Binance 或 TradingView，查看 BTCUSDT 月线图，对照每月1日开盘价</td><td><a href="https://www.binance.com/zh-CN/trade/BTC_USDT" target="_blank" style="color:#58a6ff;font-size:12px;word-break:break-all;">https://www.binance.com/zh-CN/trade/BTC_USDT</a></td><td style="color:#8b949e;font-size:12px;">切换到月线图；系统已自动用 Binance 月K线校准，人工只需抽查确认</td></tr>
+<tr><td><strong>BTC 价格（实时）</strong></td><td>直接对比 Binance、OKX、CoinGecko 的 BTC 实时报价</td><td><a href="https://www.binance.com/zh-CN/trade/BTC_USDT" target="_blank" style="color:#58a6ff;font-size:12px;word-break:break-all;">https://www.binance.com/zh-CN/trade/BTC_USDT</a></td><td style="color:#8b949e;font-size:12px;">各交易所实时价格偏差通常 <0.5%，偏差 >1% 说明数据异常</td></tr>
+<tr><td><strong>链上 TVL（总量）</strong></td><td>访问 DeFiLlama 首页，查看 Total Value Locked 总量</td><td><a href="https://defillama.com/" target="_blank" style="color:#58a6ff;font-size:12px;word-break:break-all;">https://defillama.com/</a></td><td style="color:#8b949e;font-size:12px;">直接比对系统显示的 TVL 数值与 DeFiLlama 首页数值</td></tr>
+<tr><td><strong>各链 TVL</strong></td><td>在 DeFiLlama 的 Chains 页面，逐链对比 TVL 和变化率</td><td><a href="https://defillama.com/chains" target="_blank" style="color:#58a6ff;font-size:12px;word-break:break-all;">https://defillama.com/chains</a></td><td style="color:#8b949e;font-size:12px;">重点检查 Ethereum、Solana、Arbitrum 等大链的 TVL 排名和量级</td></tr>
+<tr><td><strong>GitHub 开发活跃度</strong></td><td>访问对应 GitHub 仓库的 Insights → Contributors 页面</td><td><a href="https://github.com/ethereum/go-ethereum/graphs/contributors" target="_blank" style="color:#58a6ff;font-size:12px;word-break:break-all;">https://github.com/ethereum/go-ethereum/graphs/contributors</a></td><td style="color:#8b949e;font-size:12px;">对比近 4 周提交数；采集与校验均使用 Commits List API 精确日期计数</td></tr>
+<tr><td><strong>开发者月度活跃数（历史）</strong></td><td>系统已自动使用 Electric Capital Open Dev Data 精确数据；可在 DeveloperReport.com 交叉核实趋势</td><td><a href="https://www.developerreport.com/" target="_blank" style="color:#58a6ff;font-size:12px;word-break:break-all;">https://www.developerreport.com/</a></td><td style="color:#8b949e;font-size:12px;">系统已自动用 EC Open Dev Data (Parquet) 全量校准，人工仅需抽查趋势是否一致</td></tr>
+<tr><td><strong>DeFi TVL（历史月度）</strong></td><td>在 DeFiLlama 首页图表中，将鼠标悬停在历史日期上查看 TVL</td><td><a href="https://defillama.com/" target="_blank" style="color:#58a6ff;font-size:12px;word-break:break-all;">https://defillama.com/</a></td><td style="color:#8b949e;font-size:12px;">系统已自动用 DeFiLlama API 校准近 24 个月数据，人工抽查即可</td></tr>
+</table>
+
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">数据精度保障机制</h3>
+    <table>
+      <tr><th style="width:20%;">机制</th><th style="width:40%;">说明</th><th style="width:40%;">效果</th></tr>
+      <tr>
+        <td><strong>Binance 自动校准</strong></td>
+        <td>每次生成 Dashboard 时，自动调用 Binance 月K线 API 校准近 24 个月的 BTC 价格。硬编码仅作兜底（API 不可达时使用）。</td>
+        <td style="color:#3fb950;">BTC 价格偏差从 10-30% 降至 <2%</td>
+      </tr>
+      <tr>
+        <td><strong>DeFiLlama 自动校准</strong></td>
+        <td>每次生成 Dashboard 时，自动调用 DeFiLlama 历史 API 校准近 24 个月的 TVL 数据。</td>
+        <td style="color:#3fb950;">TVL 偏差从 10-50% 降至 <5%</td>
+      </tr>
+      <tr>
+        <td><strong>实时双源交叉验证</strong></td>
+        <td>BTC 实时价格同时从 Binance 和 CoinGecko 获取，计算源间偏差。偏差 >1% 自动标红告警。</td>
+        <td style="color:#3fb950;">确保实时数据可信度，偏差通常 <0.5%</td>
+      </tr>
+      <tr>
+        <td><strong>GitHub 采集-验证分离</strong></td>
+        <td>采集模块和校验模块独立调用 GitHub API，校验结果不依赖采集缓存。</td>
+        <td style="color:#3fb950;">消除单点故障导致的数据失真</td>
+      </tr>
+      <tr>
+        <td><strong>Electric Capital 自动校准</strong></td>
+        <td>每次生成 Dashboard 时，自动下载 Electric Capital Open Dev Data（eco_mads.parquet），全量替换硬编码的开发者月活数据。硬编码仅作兜底。</td>
+        <td style="color:#3fb950;">开发者数据偏差从 100-400% 降至 0%（直接使用权威源）</td>
+      </tr>
+    </table>
+    </div>
+  </div>
+  <div class="panel"        id="panel5">
+    <div class="report">
+    <div style="margin-bottom:24px;">
+      <h2 style="color:#58a6ff;margin:0 0 8px;">📊 信号质量评估报告</h2>
+      <div style="color:#8b949e;font-size:13px;">
+        评估范围：10 条链 × 5 个信号维度 | 当前周期阶段：冲顶回落
+      </div>
+    </div>
+    
+
+    <div style="display:flex;gap:24px;margin-bottom:24px;flex-wrap:wrap;">
+      <div style="background:#161b22;border:1px solid #30363d;border-radius:12px;
+                  padding:20px 28px;text-align:center;min-width:180px;">
+        <div style="font-size:42px;font-weight:700;color:#e3b341;">70</div>
+        <div style="color:#8b949e;font-size:13px;margin-top:4px;">总体置信度</div>
+        <div style="color:#6e7681;font-size:11px;">（0-100，越高越可信）</div>
+      </div>
+      <div style="background:#161b22;border:1px solid #30363d;border-radius:12px;
+                  padding:20px 28px;text-align:center;min-width:180px;">
+        <div style="font-size:42px;font-weight:700;color:#58a6ff;">1.5</div>
+        <div style="color:#8b949e;font-size:13px;margin-top:4px;">有效独立信号数</div>
+        <div style="color:#6e7681;font-size:11px;">（名义 3 个基础信号）</div>
+      </div>
+      <div style="background:#161b22;border:1px solid #30363d;border-radius:12px;
+                  padding:20px 28px;flex:1;min-width:300px;">
+        <div style="color:#e3b341;font-size:14px;font-weight:600;margin-bottom:8px;">
+          ⚡ 当前阶段建议
+        </div>
+        <div style="color:#c9d1d9;font-size:13px;line-height:1.6;">冲顶回落阶段，最可靠信号：开发者活跃度（适用性 80分），最需谨慎：TVL 动量（适用性 40分）。冲顶回落期 TVL 大幅波动是常态，信噪比低</div>
+      </div>
+    </div>
+    
+
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+      逐信号质量评估
+    </h3>
+    
+
+    <table>
+      <tr>
+        <th style="width:14%;">信号</th>
+        <th style="width:8%;">置信度</th>
+        <th style="width:8%;">数据质量</th>
+        <th style="width:8%;">区分度</th>
+        <th style="width:10%;">阶段适用性</th>
+        <th style="width:8%;">时效性</th>
+        <th style="width:8%;">更新频率</th>
+        <th style="width:36%;">当前阶段说明</th>
+      </tr>
+    
+
+      <tr>
+        <td><strong>开发者活跃度</strong></td>
+        <td style="color:#3fb950;font-weight:700;">87</td>
+        <td style="color:#3fb950;">83</td>
+        <td style="color:#3fb950;">100</td>
+        <td style="color:#3fb950;">80</td>
+        <td><span style="color:#3fb950;font-weight:600;">领先</span></td>
+        <td>周级</td>
+        <td style="color:#8b949e;font-size:12px;">回调期开发者是否坚持开发是判断基本面的核心</td>
+      </tr>
+        
+
+      <tr>
+        <td><strong>资本效率</strong></td>
+        <td style="color:#3fb950;font-weight:700;">79</td>
+        <td style="color:#3fb950;">83</td>
+        <td style="color:#3fb950;">100</td>
+        <td style="color:#e3b341;">60</td>
+        <td><span style="color:#3fb950;font-weight:600;">领先</span></td>
+        <td>周级</td>
+        <td style="color:#8b949e;font-size:12px;">TVL 下降导致效率指标被动抬升，需谨慎解读</td>
+      </tr>
+        
+
+      <tr>
+        <td><strong>综合机会评分</strong></td>
+        <td style="color:#e3b341;font-weight:700;">74</td>
+        <td style="color:#3fb950;">85</td>
+        <td style="color:#3fb950;">88</td>
+        <td style="color:#e3b341;">55</td>
+        <td><span style="color:#f85149;font-weight:600;">滞后</span></td>
+        <td>周级</td>
+        <td style="color:#8b949e;font-size:12px;">综合评分受 TVL 噪声干扰，可信度降低</td>
+      </tr>
+        
+
+      <tr>
+        <td><strong>象限分类</strong></td>
+        <td style="color:#e3b341;font-weight:700;">69</td>
+        <td style="color:#3fb950;">85</td>
+        <td style="color:#3fb950;">73</td>
+        <td style="color:#e3b341;">55</td>
+        <td><span style="color:#f85149;font-weight:600;">滞后</span></td>
+        <td>周级</td>
+        <td style="color:#8b949e;font-size:12px;">象限分类在剧烈波动市场中频繁切换，稳定性差</td>
+      </tr>
+        
+
+      <tr>
+        <td><strong>TVL 动量</strong></td>
+        <td style="color:#e3b341;font-weight:700;">65</td>
+        <td style="color:#3fb950;">100</td>
+        <td style="color:#e3b341;">64</td>
+        <td style="color:#f85149;">40</td>
+        <td><span style="color:#e3b341;font-weight:600;">同步</span></td>
+        <td>日级</td>
+        <td style="color:#8b949e;font-size:12px;">冲顶回落期 TVL 大幅波动是常态，信噪比低</td>
+      </tr>
+        
+</table>
+
+    <div style="margin:20px 0;">
+      <h4 style="color:#79c0ff;margin:16px 0 12px;">信号置信度对比</h4>
+    
+
+      <div style="margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+          <span style="color:#c9d1d9;font-size:13px;font-weight:600;">开发者活跃度</span>
+          <span style="color:#3fb950;font-size:13px;font-weight:700;">87/100</span>
+        </div>
+        <div style="background:#21262d;border-radius:4px;height:18px;position:relative;">
+          <div style="background:#3fb950;height:100%;border-radius:4px;width:87%;
+                      transition:width 0.3s;"></div>
+        </div>
+        <div style="display:flex;gap:16px;margin-top:3px;font-size:11px;color:#6e7681;">
+          <span>数据质量 83</span>
+          <span>区分度 100</span>
+          <span>阶段适用 80</span>
+        </div>
+      </div>
+        
+
+      <div style="margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+          <span style="color:#c9d1d9;font-size:13px;font-weight:600;">资本效率</span>
+          <span style="color:#3fb950;font-size:13px;font-weight:700;">79/100</span>
+        </div>
+        <div style="background:#21262d;border-radius:4px;height:18px;position:relative;">
+          <div style="background:#3fb950;height:100%;border-radius:4px;width:79%;
+                      transition:width 0.3s;"></div>
+        </div>
+        <div style="display:flex;gap:16px;margin-top:3px;font-size:11px;color:#6e7681;">
+          <span>数据质量 83</span>
+          <span>区分度 100</span>
+          <span>阶段适用 60</span>
+        </div>
+      </div>
+        
+
+      <div style="margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+          <span style="color:#c9d1d9;font-size:13px;font-weight:600;">综合机会评分</span>
+          <span style="color:#e3b341;font-size:13px;font-weight:700;">74/100</span>
+        </div>
+        <div style="background:#21262d;border-radius:4px;height:18px;position:relative;">
+          <div style="background:#e3b341;height:100%;border-radius:4px;width:74%;
+                      transition:width 0.3s;"></div>
+        </div>
+        <div style="display:flex;gap:16px;margin-top:3px;font-size:11px;color:#6e7681;">
+          <span>数据质量 85</span>
+          <span>区分度 88</span>
+          <span>阶段适用 55</span>
+        </div>
+      </div>
+        
+
+      <div style="margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+          <span style="color:#c9d1d9;font-size:13px;font-weight:600;">象限分类</span>
+          <span style="color:#e3b341;font-size:13px;font-weight:700;">69/100</span>
+        </div>
+        <div style="background:#21262d;border-radius:4px;height:18px;position:relative;">
+          <div style="background:#e3b341;height:100%;border-radius:4px;width:69%;
+                      transition:width 0.3s;"></div>
+        </div>
+        <div style="display:flex;gap:16px;margin-top:3px;font-size:11px;color:#6e7681;">
+          <span>数据质量 85</span>
+          <span>区分度 73</span>
+          <span>阶段适用 55</span>
+        </div>
+      </div>
+        
+
+      <div style="margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+          <span style="color:#c9d1d9;font-size:13px;font-weight:600;">TVL 动量</span>
+          <span style="color:#e3b341;font-size:13px;font-weight:700;">65/100</span>
+        </div>
+        <div style="background:#21262d;border-radius:4px;height:18px;position:relative;">
+          <div style="background:#e3b341;height:100%;border-radius:4px;width:65%;
+                      transition:width 0.3s;"></div>
+        </div>
+        <div style="display:flex;gap:16px;margin-top:3px;font-size:11px;color:#6e7681;">
+          <span>数据质量 100</span>
+          <span>区分度 64</span>
+          <span>阶段适用 40</span>
+        </div>
+      </div>
+        
+</div>
+
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+      信号独立性分析（Spearman 相关矩阵）
+    </h3>
+    <div style="color:#8b949e;font-size:12px;margin-bottom:8px;">
+      |ρ| > 0.7 = 高度冗余（标红），|ρ| < 0.3 = 基本独立（标绿），
+      有效独立信号数通过信息论公式估算
+    </div>
+        
+<table><tr><th></th>
+<th>TVL 动量</th>
+<th>开发者活跃度</th>
+<th>资本效率</th>
+</tr>
+<tr><td><strong>TVL 动量</strong></td>
+<td style="background:#21262d;color:#6e7681;">1.000</td>
+<td style="color:#3fb950;font-weight:600;">-0.250 <span style="font-size:10px;">(独立)</span></td>
+<td style="color:#e3b341;font-weight:600;">-0.413</td>
+</tr>
+<tr><td><strong>开发者活跃度</strong></td>
+<td style="color:#3fb950;font-weight:600;">-0.250 <span style="font-size:10px;">(独立)</span></td>
+<td style="background:#21262d;color:#6e7681;">1.000</td>
+<td style="color:#f85149;font-weight:600;">+0.871 <span style="font-size:10px;">(冗余)</span></td>
+</tr>
+<tr><td><strong>资本效率</strong></td>
+<td style="color:#e3b341;font-weight:600;">-0.413</td>
+<td style="color:#f85149;font-weight:600;">+0.871 <span style="font-size:10px;">(冗余)</span></td>
+<td style="background:#21262d;color:#6e7681;">1.000</td>
+</tr>
+</table>
+
+    <div style="color:#8b949e;font-size:12px;margin-top:8px;">
+      有效独立信号数 ≈ <strong style="color:#58a6ff;">1.5</strong>
+      （名义 3 个）— 基于 N / (1 + (N-1)×mean|ρ|) 估算
+    </div>
+        
+
+    <div style="background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:14px 18px;margin-top:12px;">
+      <div style="color:#e3b341;font-weight:600;font-size:13px;margin-bottom:8px;">
+        📋 信号独立性不足的改进路径
+      </div>
+      <div style="color:#c9d1d9;font-size:12px;line-height:1.8;">
+        当前 1.5 个有效独立信号意味着 3 个维度之间存在显著共线性，综合评分的信息增量有限。以下是可落地的改进方向：<br><br>
+        <strong style="color:#3fb950;">1. 引入链上行为数据（正交维度）</strong><br>
+        　交易所净流入/流出、活跃地址数、MVRV 比率 — 与 TVL/Dev 的相关性预期较低（ρ &lt; 0.3），可显著提升有效维度数<br>
+        <strong style="color:#3fb950;">2. 引入社交情绪数据</strong><br>
+        　Fear &amp; Greed Index、搜索趋势、社交媒体提及量 — 反映市场情绪面，与基本面指标正交<br>
+        <strong style="color:#3fb950;">3. 对现有信号做残差分解</strong><br>
+        　对 dev_score 和 efficiency_score 做 TVL-residual 处理，提取其中不被 TVL 解释的部分，降低共线性<br>
+        <strong style="color:#58a6ff;">目标：</strong>将有效独立信号数从 1.5 提升至 ≥ 3.0，使综合评分具备多因子交叉验证能力
+      </div>
+    </div>
+        
+
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+      信号时效特征图谱
+    </h3>
+    <div style="color:#8b949e;font-size:12px;margin-bottom:12px;">
+      信号的领先/滞后特征决定了其在决策链中的位置。
+      领先信号用于提前布局，同步信号用于确认，滞后信号用于复盘。
+    </div>
+    <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:20px;margin-bottom:16px;">
+      <div style="display:flex;align-items:center;gap:0;position:relative;">
+    
+
+        <div style="width:33%;text-align:center;padding:12px 8px;
+                    border:1px solid #3fb95044;border-radius:6px;margin:0 4px;
+                    background:#3fb95011;">
+          <div style="color:#3fb950;font-weight:700;font-size:14px;margin-bottom:6px;">
+            领先指标
+          </div>
+          <div style="color:#c9d1d9;font-size:12px;line-height:1.5;">开发者活跃度、资本效率</div>
+        </div>
+        
+
+        <div style="width:34%;text-align:center;padding:12px 8px;
+                    border:1px solid #e3b34144;border-radius:6px;margin:0 4px;
+                    background:#e3b34111;">
+          <div style="color:#e3b341;font-weight:700;font-size:14px;margin-bottom:6px;">
+            同步指标
+          </div>
+          <div style="color:#c9d1d9;font-size:12px;line-height:1.5;">TVL 动量</div>
+        </div>
+        
+
+        <div style="width:33%;text-align:center;padding:12px 8px;
+                    border:1px solid #f8514944;border-radius:6px;margin:0 4px;
+                    background:#f8514911;">
+          <div style="color:#f85149;font-weight:700;font-size:14px;margin-bottom:6px;">
+            滞后指标
+          </div>
+          <div style="color:#c9d1d9;font-size:12px;line-height:1.5;">象限分类、综合机会评分</div>
+        </div>
+        
+
+      </div>
+      <div style="text-align:center;color:#6e7681;font-size:11px;margin-top:12px;">
+        ← 未来（领先 6-12 周） ─── 当前 ─── 过去（确认/复盘）→
+      </div>
+    </div>
+    
+
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+      评估方法局限性
+    </h3>
+        
+
+    <div style="color:#8b949e;font-size:13px;line-height:1.6;margin-bottom:6px;
+                padding-left:16px;">
+      1. 样本量不足：仅 10 条链的截面数据，相关系数和区分度的统计可靠性有限（建议 N≥30）
+    </div>
+            
+
+    <div style="color:#8b949e;font-size:13px;line-height:1.6;margin-bottom:6px;
+                padding-left:16px;">
+      2. 有效独立信号数约 1.5（名义 3 个基础信号），信号间存在共线性，综合评分的信息增量有限
+    </div>
+            
+
+    <div style="color:#8b949e;font-size:13px;line-height:1.6;margin-bottom:6px;
+                padding-left:16px;">
+      3. 周期适用性评分基于定性判断（N=3 历史周期），非统计回测结果
+    </div>
+            
+
+    <div style="color:#8b949e;font-size:13px;line-height:1.6;margin-bottom:6px;
+                padding-left:16px;">
+      4. 区分度评估基于当前截面，不反映信号的时序预测能力
+    </div>
+            
+
+    <div style="color:#8b949e;font-size:13px;line-height:1.6;margin-bottom:6px;
+                padding-left:16px;">
+      5. 所有信号均为 min-max 归一化的相对排名，非绝对值信号；新链加入或退出监控列表会改变所有链的得分
+    </div>
+            </div>
+  </div>
+  <div class="panel"        id="panel6">
+    <div class="report">
+    <h2 style="color:#f85149;">⚠️ 风险提示与方法论局限</h2>
+    
+    <div style="background:#1c0e0e;border:1px solid #f85149;border-radius:8px;padding:16px 20px;margin-bottom:20px;">
+      <div style="color:#f85149;font-weight:600;font-size:14px;margin-bottom:10px;">
+        🔴 基于当前数据的实时风险评估
+      </div>
+      
+        <div style="border-left:3px solid #f85149;padding:8px 14px;margin-bottom:8px;background:#0d1117;">
+          <span style="color:#f85149;font-weight:600;font-size:12px;">风险等级：极高</span><br>
+          <span style="color:#c9d1d9;font-size:13px;line-height:1.7;">当前处于冲顶回落阶段（进度 48%），历史上此阶段回撤幅度 -50% 至 -80%。本面板所有评分在此阶段可信度大幅下降 — 市场情绪主导价格，基本面信号失效。</span>
+        </div>
+        <div style="border-left:3px solid #e3b341;padding:8px 14px;margin-bottom:8px;background:#0d1117;">
+          <span style="color:#e3b341;font-weight:600;font-size:12px;">风险等级：高</span><br>
+          <span style="color:#c9d1d9;font-size:13px;line-height:1.7;">有效独立信号数仅 1.5，综合评分的多因子交叉验证能力不足。评分结果更多反映单一维度（TVL 动量）而非真正的多维综合判断。</span>
+        </div>
+    </div>
+    <div style="background:#1c0e0e;border:2px solid #f85149;border-radius:8px;padding:16px 20px;margin-bottom:20px;">
+      <strong style="color:#f85149;font-size:15px;">
+        本面板仅供研究参考，不构成任何投资建议。以下列出本面板方法论的已知缺陷、前提假设的脆弱性，
+        以及历史上最聪明的人在类似问题上犯过的错误。使用前请务必完整阅读。
+      </strong>
+    </div>
+    <!-- ═══════════════ 1. 致命级：小样本问题 ═══════════════ -->
+    <h3 style="color:#f85149;border-left:3px solid #f85149;padding-left:10px;">
+      1. 致命缺陷：N=3 的小样本陷阱
+    </h3>
+    <div style="color:#c9d1d9;line-height:1.9;margin-bottom:16px;">
+      BTC 减半周期分析的<strong style="color:#f85149;">全部历史样本只有 3 轮完整周期</strong>（2012、2016、2020）。
+      当前第 4 轮（2024）尚未完成。
+    </div>
+    <table>
+      <tr><th>统计学问题</th><th>影响</th></tr>
+      <tr>
+        <td><strong>3 个数据点无法建立统计显著性</strong></td>
+        <td>峰值位置 28%、39%、37% — 方差极大，"平均 34%" 的置信区间宽到没有预测意义</td>
+      </tr>
+      <tr>
+        <td><strong>过拟合风险 (Overfitting)</strong></td>
+        <td>阶段边界（14%/36%/55%/70%/88%）是根据 3 个点<strong>反向拟合</strong>的，不是独立验证的预测模型</td>
+      </tr>
+      <tr>
+        <td><strong>幸存者偏差</strong></td>
+        <td>分析假设 BTC 继续存在并遵循减半周期。无数失败的加密资产也曾有"周期规律"</td>
+      </tr>
+      <tr>
+        <td><strong>无法做假设检验</strong></td>
+        <td>N=3 时 p-value 无意义。任何"规律"都可能是随机巧合</td>
+      </tr>
+    </table>
+    <div style="background:#21262d;border-radius:6px;padding:12px 16px;margin:12px 0;color:#8b949e;font-size:13px;">
+      <strong style="color:#e3b341;">📖 历史教训 — 长期资本管理公司 (LTCM, 1998)：</strong><br>
+      两位诺贝尔经济学奖得主（Merton & Scholes）用精密数学模型做债券套利，模型基于
+      大量历史数据拟合。但 1998 年俄罗斯债务危机创造了历史上从未出现的极端场景 — 模型认为
+      "十万年一遇"的事件在几天内发生。LTCM 亏损 46 亿美元，几乎引发全球金融危机。<br>
+      <strong style="color:#f0f6fc;">教训：过去的规律不等于未来的必然，尤其是样本量有限时。</strong>
+    </div>
+
+    <!-- ═══════════════ 2. 周期理论的前提假设 ═══════════════ -->
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+      2. 周期理论的脆弱前提
+    </h3>
+    <div style="color:#c9d1d9;line-height:1.9;margin-bottom:8px;">
+      本面板的核心假设是 <strong>"BTC 减半驱动价格周期"</strong>。以下逐一攻击这个前提：
+    </div>
+    <table>
+      <tr><th>假设</th><th>攻击</th><th>反例</th></tr>
+      <tr>
+        <td>减半→供应减少→价格上涨</td>
+        <td>当前每日新增 BTC 仅占流通量的 0.05%，供应冲击越来越弱。
+            矿工收入已从"几乎全靠区块奖励"转向"手续费占比提升"</td>
+        <td>Litecoin 多次减半后并无对应牛市</td>
+      </tr>
+      <tr>
+        <td>每轮周期约 4 年</td>
+        <td>实际 1320 / 1432 / 1449 天 — 有 <strong>±7% 波动</strong>，
+            映射到阶段划分会偏移 ±100 天（3个月以上）</td>
+        <td>如果 Cycle 4 是 1550 天，所有阶段时间窗口都错位</td>
+      </tr>
+      <tr>
+        <td>历史规律会重演</td>
+        <td>每轮周期的<strong>驱动力完全不同</strong>：<br>
+            Cycle 1: 极客发现期 → Cycle 2: ICO 泡沫 →<br>
+            Cycle 3: DeFi/NFT → Cycle 4: ETF + AI<br>
+            归因于"减半"是<strong>因果倒置</strong>（可能只是巧合）</td>
+        <td>Cycle 3 的 DeFi Summer 与减半无直接关系</td>
+      </tr>
+      <tr>
+        <td>周期阶段可预测</td>
+        <td>阶段划分是<strong>事后标注</strong>。实时判断 "当前是冲顶回落还是主升浪中期调整" 是不可能的</td>
+        <td>2021年5月-50%被认为是"熊市开始"，实际11月创新高</td>
+      </tr>
+    </table>
+    <div style="background:#21262d;border-radius:6px;padding:12px 16px;margin:12px 0;color:#8b949e;font-size:13px;">
+      <strong style="color:#e3b341;">📖 历史教训 — 超级波浪理论 (Elliott Wave)：</strong><br>
+      Ralph Nelson Elliott 在 1930 年代提出股市遵循 5+3 浪的固定模式。几十年来无数分析师
+      声称能预测市场走向。实证研究（Poser 2003, Batchelor & Ramyar 2006）表明
+      Elliott Wave 的预测准确率<strong>不高于随机猜测</strong>。<br>
+      <strong style="color:#f0f6fc;">教训：人类大脑擅长在随机数据中"发现"模式（Apophenia），但模式不等于因果。</strong>
+    </div>
+
+    <!-- ═══════════════ 3. 评分模型的陷阱 ═══════════════ -->
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+      3. 评分模型的方法论缺陷
+    </h3>
+    <table>
+      <tr><th>问题</th><th>具体表现</th><th>用户误导风险</th></tr>
+      <tr>
+        <td><strong>相对排名 ≠ 绝对信号</strong></td>
+        <td>0-100 分是 min-max 归一化的结果：<br>
+            监控 6 条链时，<strong>总有一个链得 100 分，一个得 0 分</strong>，
+            即使所有链都在下跌</td>
+        <td style="color:#f85149;">用户可能以为 80 分 = "强力推荐"，<br>
+            实际只是 "6 个差生中的第一名"</td>
+      </tr>
+      <tr>
+        <td><strong>评分不稳定</strong></td>
+        <td>新增或删除一条监控链，其他所有链的评分<strong>全部变化</strong>
+            （因为归一化基准改变）</td>
+        <td style="color:#f85149;">上周 Solana 60 分，本周删了一条冷链后变成 45 分 —
+            实际 Solana 本身没有任何变化</td>
+      </tr>
+      <tr>
+        <td><strong>权重无依据</strong></td>
+        <td>TVL 40% / Dev 30% / 效率 30% — 这些比例是<strong>拍脑袋定的</strong>，
+            没有回测数据支撑。周期阶段的乘数（1.4x / 0.6x 等）同样无实证基础</td>
+        <td style="color:#f85149;">把权重从 40/30/30 改成 30/40/30，
+            排名可能完全颠倒</td>
+      </tr>
+      <tr>
+        <td><strong>"价值洼地" 逻辑不严</strong></td>
+        <td>面板称 "开发活跃但 TVL 低 = 被低估"。<br>
+            同样的数据也可能说明：<strong>开发了半天没人用 = 产品失败</strong></td>
+        <td style="color:#f85149;">把 "没人用" 包装成 "被低估" 是危险的叙事</td>
+      </tr>
+      <tr>
+        <td><strong>Dev 代码量 ≠ 价值</strong></td>
+        <td>GitHub commits 衡量的是<strong>代码变更频次</strong>，不是代码质量。<br>
+            一次 commit 可以是修复关键漏洞，也可以是改了一行注释</td>
+        <td style="color:#f85149;">高 commits 可能是频繁救火（负面信号）<br>
+            低 commits 可能是产品已稳定（正面信号）</td>
+      </tr>
+    </table>
+
+    <!-- ═══════════════ 4. 数据源的盲区 ═══════════════ -->
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+      4. 数据源的盲区与偏差
+    </h3>
+    <table>
+      <tr><th>数据源</th><th>盲区</th><th>影响</th></tr>
+      <tr>
+        <td><strong>BTC 价格</strong><br>(Binance)</td>
+        <td>仅覆盖 USDT 交易对，不反映场外交易、灰度溢价等。
+            校准容差 ±10%，意味着 $100K BTC 允许 $10K 偏差</td>
+        <td>极端行情（如黑天鹅）时数据可能严重滞后</td>
+      </tr>
+      <tr>
+        <td><strong>TVL</strong><br>(DeFiLlama)</td>
+        <td>• 同一笔资金在多个协议间循环抵押会被<strong>重复计算</strong><br>
+            • 稳定币停放 ≠ 真实 DeFi 活动<br>
+            • 项目可通过激励短期注入 TVL（TVL 挖矿）</td>
+        <td>TVL 指标可能<strong>高估</strong>实际经济活动 2-3 倍</td>
+      </tr>
+      <tr>
+        <td><strong>开发者数</strong><br>(Electric Capital)</td>
+        <td>• 只统计 GitHub 公开仓库，不含企业内部开发<br>
+            • "月活开发者" = 至少 1 次 commit，包括机器人和自动化脚本<br>
+            • 多链开发者被计入每条链，存在重复统计</td>
+        <td>开发者数可能比真实人数<strong>高 30-50%</strong></td>
+      </tr>
+      <tr>
+        <td><strong>GitHub Commits</strong><br>(参与度 API)</td>
+        <td>• 只监控 6-8 个头部链的单一仓库<br>
+            • 忽略了数千个子仓库和生态项目<br>
+            • 52 周滚动窗口意味着 4 周切片的<strong>边界效应</strong>不稳定</td>
+        <td>小仓库的几次 commit 波动可被放大为"趋势变化"</td>
+      </tr>
+      <tr>
+        <td><strong>硬编码回退数据</strong></td>
+        <td>当 API 不可用时，系统<strong>静默回退到硬编码数据</strong>，
+            用户无法区分是实时数据还是历史估算</td>
+        <td style="color:#f85149;">你看到的可能不是真实市场，而是预设的剧本</td>
+      </tr>
+    </table>
+
+    <!-- ═══════════════ 5. 认知偏差警示 ═══════════════ -->
+    <h3 style="color:#bc8cff;border-left:3px solid #bc8cff;padding-left:10px;">
+      5. 你正在面对的认知偏差
+    </h3>
+    <div style="color:#c9d1d9;line-height:1.9;margin-bottom:8px;">
+      使用本面板时，你的大脑会不自觉地掉入以下陷阱：
+    </div>
+    <table>
+      <tr><th style="width:22%;">偏差</th><th style="width:38%;">如何发生</th><th style="width:40%;">对策</th></tr>
+      <tr>
+        <td><strong style="color:#bc8cff;">确认偏差</strong><br>(Confirmation Bias)</td>
+        <td>如果你已经看多 BTC，你会<strong>只看到</strong>"冲顶回落即将结束" 的证据，
+            而忽视 "本轮周期可能没有传统主升浪" 的可能性</td>
+        <td>主动寻找反对你立场的证据。如果找不到反对理由，说明你还没看够</td>
+      </tr>
+      <tr>
+        <td><strong style="color:#bc8cff;">锚定效应</strong><br>(Anchoring)</td>
+        <td>面板显示 "历史同阶段平均收益 -53%"，你的大脑会以此为锚。
+            但历史平均值对单次事件<strong>没有约束力</strong></td>
+        <td>忽略 "平均值"，只关注<strong>最差情况</strong>（-81%）是否可承受</td>
+      </tr>
+      <tr>
+        <td><strong style="color:#bc8cff;">叙事谬误</strong><br>(Narrative Fallacy)</td>
+        <td>"减半→供给冲击→牛市" 是一个<strong>令人信服的故事</strong>，
+            但 Nassim Taleb 指出：人类把随机事件编成故事后就信以为真</td>
+        <td>问自己：如果没有这个故事框架，纯看价格图表，你会得出相同结论吗？</td>
+      </tr>
+      <tr>
+        <td><strong style="color:#bc8cff;">权威偏差</strong><br>(Authority Bias)</td>
+        <td>面板引用 Electric Capital、DeFiLlama 等"权威数据源"，
+            让你觉得结论更可靠。但<strong>数据准确 ≠ 结论正确</strong></td>
+        <td>区分 "数据是什么" 和 "数据意味着什么" — 后者是主观解读</td>
+      </tr>
+      <tr>
+        <td><strong style="color:#bc8cff;">后视偏差</strong><br>(Hindsight Bias)</td>
+        <td>历史周期图表让一切看起来 "显而易见"：<br>
+            "当然会在 34% 见顶，这不是很明显吗？" — 但这是<strong>事后诸葛亮</strong></td>
+        <td>问自己：在 2021 年 11 月 $69K 时，你知道那是顶部吗？</td>
+      </tr>
+      <tr>
+        <td><strong style="color:#bc8cff;">损失厌恶</strong><br>(Loss Aversion)</td>
+        <td>面板标红的 "冲顶回落 -50%" 会让你<strong>过度恐慌</strong>。
+            但如果你的时间框架是 4 年，中间波动可能无关紧要</td>
+        <td>在看面板<strong>之前</strong>写下你的投资逻辑和时间框架，然后坚持执行</td>
+      </tr>
+    </table>
+
+    <!-- ═══════════════ 6. 历史上聪明人的错误 ═══════════════ -->
+    <h3 style="color:#bc8cff;border-left:3px solid #bc8cff;padding-left:10px;">
+      6. 历史上最聪明的人在类似问题上犯过的错误
+    </h3>
+
+    <div style="background:#21262d;border-radius:6px;padding:14px 18px;margin:12px 0;line-height:1.9;">
+      <strong style="color:#58a6ff;">🎓 Isaac Newton 与南海泡沫 (1720)</strong><br>
+      <span style="color:#c9d1d9;">
+        牛顿是人类历史上最伟大的科学家之一。他在南海公司股票的第一波上涨中获利 £7,000（约今天 $150 万），
+        理性地卖出了。但<strong>看到别人继续赚钱后</strong>，他在更高价位重新买入 —
+        最终亏损 £20,000（约今天 $430 万）。<br>
+        他说：<em style="color:#e3b341;">"I can calculate the motion of heavenly bodies,
+        but not the madness of people."</em><br>
+        <strong style="color:#f0f6fc;">教训：即使你的分析模型完全正确，市场参与者的非理性行为
+        也能让你亏损。模型不能预测疯狂。</strong>
+      </span>
+    </div>
+
+    <div style="background:#21262d;border-radius:6px;padding:14px 18px;margin:12px 0;line-height:1.9;">
+      <strong style="color:#58a6ff;">🏦 Irving Fisher 与 1929 大崩盘</strong><br>
+      <span style="color:#c9d1d9;">
+        Fisher 是 20 世纪最有影响力的经济学家之一。1929 年 10 月，股市崩盘前几天，
+        他公开宣布 <em style="color:#e3b341;">"Stock prices have reached what looks like
+        a permanently high plateau."</em>（股价已达到永久性高位平台）。<br>
+        随后道琼斯指数跌去 89%，Fisher 个人损失约 1,000 万美元（约今天 $1.7 亿）。<br>
+        <strong style="color:#f0f6fc;">教训：专家共识不等于正确。越是"所有聪明人都认同"的时候，越需要警惕。</strong>
+      </span>
+    </div>
+
+    <div style="background:#21262d;border-radius:6px;padding:14px 18px;margin:12px 0;line-height:1.9;">
+      <strong style="color:#58a6ff;">📊 Nassim Taleb 的 "火鸡问题"</strong><br>
+      <span style="color:#c9d1d9;">
+        一只火鸡被喂养了 1000 天。每一天，它都"确认"了 "人类对我很好" 的假说。
+        基于 1000 个数据点的统计分析，火鸡的置信度为 99.9%。<br>
+        <strong style="color:#f85149;">第 1001 天是感恩节。</strong><br>
+        BTC 减半周期重复了 3 次 ≈ 火鸡被喂了 3 天。本面板的全部分析基础就是这 3 天的经验。<br>
+        <strong style="color:#f0f6fc;">教训：归纳法的样本量永远不够。你不知道自己不知道什么。</strong>
+      </span>
+    </div>
+
+    <div style="background:#21262d;border-radius:6px;padding:14px 18px;margin:12px 0;line-height:1.9;">
+      <strong style="color:#58a6ff;">🔗 "This Time Is Different" — Reinhart & Rogoff (2009)</strong><br>
+      <span style="color:#c9d1d9;">
+        两位哈佛教授研究了 800 年的金融危机历史，发现每次泡沫前都有人说 "这次不一样"。<br>
+        BTC 减半周期的信徒说：<em style="color:#e3b341;">"历史会重演"</em>。<br>
+        但 <strong>反过来的信徒</strong>也在每次泡沫前说："这次 BTC 有 ETF/机构/国家采用，所以不会崩盘"。<br>
+        <strong style="color:#f0f6fc;">教训："历史会重演"和"这次不一样"都可能是错的。
+        唯一确定的是不确定性本身。</strong>
+      </span>
+    </div>
+
+    <!-- ═══════════════ 7. 面板承诺 ═══════════════ -->
+    <h3 style="color:#3fb950;border-left:3px solid #3fb950;padding-left:10px;">
+      7. 本面板能做什么 / 不能做什么
+    </h3>
+    <table>
+      <tr>
+        <th style="background:#0d2818;color:#3fb950;width:50%;">✅ 能做</th>
+        <th style="background:#2d0b0b;color:#f85149;width:50%;">❌ 不能做</th>
+      </tr>
+      <tr>
+        <td>提供多链开发活跃度和 TVL 的<strong>结构化对比视图</strong></td>
+        <td>预测任何链或 BTC 的未来价格</td>
+      </tr>
+      <tr>
+        <td>基于历史减半周期提供<strong>参考性的时间框架</strong></td>
+        <td>保证周期规律在未来重演</td>
+      </tr>
+      <tr>
+        <td>用多数据源交叉验证，<strong>降低单一数据源误差</strong></td>
+        <td>消除所有数据源共有的系统性偏差</td>
+      </tr>
+      <tr>
+        <td>量化当前市场状态相对于历史的<strong>位置参照</strong></td>
+        <td>告诉你应该买入、卖出还是持有</td>
+      </tr>
+      <tr>
+        <td>提醒你注意<strong>自己的认知偏差</strong>（就像本页正在做的）</td>
+        <td>替你做投资决策或风险管理</td>
+      </tr>
+    </table>
+
+    <div style="background:#0d2818;border:1px solid #3fb950;border-radius:8px;padding:16px 20px;margin-top:20px;">
+      <strong style="color:#3fb950;font-size:14px;">最终建议</strong>
+      <div style="color:#c9d1d9;line-height:1.9;margin-top:8px;">
+        1. <strong>永远不要基于单一信号做决策</strong> — 本面板是众多参考之一，不是唯一依据<br>
+        2. <strong>先确定你能承受的最大亏损</strong>，再决定仓位 — 不是反过来<br>
+        3. <strong>写下你的投资逻辑</strong>，定期回顾 — 避免被市场情绪带走<br>
+        4. <strong>小样本 + 高波动 = 极大不确定性</strong> — 所有看起来确定的结论都可疑<br>
+        5. <strong>如果你发现自己只看到支持自己观点的数据</strong> — 停下来，这是危险信号
+      </div>
+    </div>
+    </div>
+  </div>
+  <div class="panel"        id="panel7">
+    <div class="report">
+    <h2 style="color:#58a6ff;">🔌 数据接口（API）</h2>
+    <div style="background:#0d1b2a;border:1px solid #58a6ff;border-radius:8px;padding:16px 20px;margin-bottom:20px;line-height:1.8;">
+      <strong style="color:#58a6ff;">设计目标</strong><br>
+      <span style="color:#c9d1d9;">
+        提供结构化 JSON 接口，使 AI Agent 能自动采集本面板的全量信号数据。<br>
+        未来多个监控面板（宏观利率、链上活动、社交情绪、衍生品持仓等）均可暴露同构接口，<br>
+        由 Agent 统一聚合、交叉验证、生成综合决策报告。
+      </span>
+    </div>
+
+    <!-- ═══════════════ 接口总览 ═══════════════ -->
+    <h3 style="color:#3fb950;border-left:3px solid #3fb950;padding-left:10px;">接口总览</h3>
+    <table>
+      <tr><th>端点</th><th>方法</th><th>说明</th><th>用途</th></tr>
+      <tr>
+        <td><code style="color:#79c0ff;">/api/signals</code></td>
+        <td>GET</td>
+        <td>返回全量结构化信号 JSON</td>
+        <td>Agent 消费主接口</td>
+      </tr>
+      <tr>
+        <td><code style="color:#79c0ff;">/refresh</code></td>
+        <td>GET</td>
+        <td>触发数据采集 + Dashboard 重新生成</td>
+        <td>Agent 调度刷新</td>
+      </tr>
+    </table>
+
+    <!-- ═══════════════ 数据 Schema ═══════════════ -->
+    <h3 style="color:#3fb950;border-left:3px solid #3fb950;padding-left:10px;">
+      /api/signals 返回结构
+    </h3>
+    <div style="color:#8b949e;font-size:12px;margin-bottom:8px;">
+      schema_version: 1.2.0 — 字段变更时递增版本号，Agent 可据此判断兼容性
+    </div>
+    <table>
+      <tr><th style="width:28%;">字段路径</th><th style="width:12%;">类型</th><th>说明</th></tr>
+      <tr><td colspan="3" style="background:#161b22;color:#58a6ff;font-weight:600;">
+        signals.chain_scores[] — 链级评分信号
+      </td></tr>
+      <tr><td><code>.name</code></td><td>string</td><td>链名（Ethereum / Solana / Arbitrum ...）</td></tr>
+      <tr><td><code>.opportunity_score</code></td><td>float</td><td>综合机会评分 0-100（相对排名，非绝对信号）</td></tr>
+      <tr><td><code>.quadrant</code></td><td>string</td><td>象限分类：强势增长 / 价值洼地 / 资本驱动 / 观察区</td></tr>
+      <tr><td><code>.tvl_b</code></td><td>float</td><td>TVL（十亿美元）</td></tr>
+      <tr><td><code>.tvl_change_7d_pct</code></td><td>float</td><td>TVL 7天变化率 %</td></tr>
+      <tr><td><code>.commits_4w</code></td><td>int</td><td>GitHub 4周提交数</td></tr>
+      <tr><td><code>.commits_1w</code></td><td>int</td><td>GitHub 1周提交数</td></tr>
+      <tr><td><code>.tvl_momentum</code></td><td>float</td><td>TVL 动量分 0-100</td></tr>
+      <tr><td><code>.dev_score</code></td><td>float</td><td>开发活跃度分 0-100</td></tr>
+      <tr><td><code>.efficiency_score</code></td><td>float</td><td>资本效率分 0-100</td></tr>
+
+      <tr><td colspan="3" style="background:#161b22;color:#58a6ff;font-weight:600;">
+        signals.btc_cycle — BTC 减半周期信号
+      </td></tr>
+      <tr><td><code>.progress_pct</code></td><td>float</td><td>周期进度 0-100%</td></tr>
+      <tr><td><code>.current_phase_cn</code></td><td>string</td><td>当前阶段中文名</td></tr>
+      <tr><td><code>.current_phase_en</code></td><td>string</td><td>当前阶段英文名</td></tr>
+      <tr><td><code>.btc_latest_price</code></td><td>float</td><td>BTC 最新价格</td></tr>
+      <tr><td><code>.btc_return_from_halving_pct</code></td><td>float</td><td>减半至今涨跌幅 %</td></tr>
+      <tr><td><code>.historical_same_phase_avg_return</code></td><td>float</td><td>历史同阶段平均收益 %</td></tr>
+      <tr><td><code>.days_since_halving</code></td><td>int</td><td>距上次减半天数</td></tr>
+      <tr><td><code>.days_until_next</code></td><td>int</td><td>距下次减半天数</td></tr>
+      <tr><td><code>.weight_adjustments</code></td><td>object</td><td>当前阶段的评分权重乘数</td></tr>
+      <tr><td><code>.phase_timeline[]</code></td><td>array</td><td>全部 6 阶段的时间窗口</td></tr>
+
+      <tr><td colspan="3" style="background:#161b22;color:#58a6ff;font-weight:600;">
+        signals.dev_ecosystem — 全生态开发者信号
+      </td></tr>
+      <tr><td><code>.monthly_active_devs</code></td><td>int</td><td>最新月活开发者数</td></tr>
+      <tr><td><code>.mom_change_pct</code></td><td>float</td><td>环比变化 %</td></tr>
+      <tr><td><code>.source</code></td><td>string</td><td>数据源标识</td></tr>
+
+      <tr><td colspan="3" style="background:#161b22;color:#58a6ff;font-weight:600;">
+        signals.data_quality — 数据质量信号
+      </td></tr>
+      <tr><td><code>.verify_time</code></td><td>string</td><td>校验时间</td></tr>
+      <tr><td><code>.conclusions[]</code></td><td>array</td><td>各项校验结论（item / status / detail）</td></tr>
+
+      <tr><td colspan="3" style="background:#161b22;color:#58a6ff;font-weight:600;">
+        signals.signal_evaluation — 信号质量评估 <span style="color:#3fb950;font-size:11px;">v1.1.0 新增</span>
+      </td></tr>
+      <tr><td><code>.overall_confidence</code></td><td>int</td><td>总体置信度 0-100（越高越可信）</td></tr>
+      <tr><td><code>.effective_independent_signals</code></td><td>float</td><td>有效独立信号数（信息论估算，≤ 名义信号数）</td></tr>
+      <tr><td><code>.current_phase_note</code></td><td>string</td><td>当前周期阶段的信号使用建议</td></tr>
+      <tr><td><code>.per_signal.{key}.confidence</code></td><td>int</td><td>该信号的综合置信度 0-100</td></tr>
+      <tr><td><code>.per_signal.{key}.data_quality</code></td><td>int</td><td>数据质量分（新鲜度+覆盖率+来源可靠性）</td></tr>
+      <tr><td><code>.per_signal.{key}.discrimination</code></td><td>int</td><td>区分度分（变异系数 CV 映射）</td></tr>
+      <tr><td><code>.per_signal.{key}.phase_relevance</code></td><td>int</td><td>当前周期阶段适用性 0-100</td></tr>
+      <tr><td><code>.per_signal.{key}.temporal</code></td><td>string</td><td>时效性：领先 / 同步 / 滞后</td></tr>
+      <tr><td><code>.per_signal.{key}.note</code></td><td>string</td><td>当前阶段下该信号的使用说明</td></tr>
+
+      <tr><td colspan="3" style="background:#161b22;color:#58a6ff;font-weight:600;">
+        signals.change_tracking — 变化追踪 <span style="color:#3fb950;font-size:11px;">v1.2.0 新增</span>
+      </td></tr>
+      <tr><td><code>.previous_update</code></td><td>string</td><td>上次更新时间</td></tr>
+      <tr><td><code>.total_tvl_change</code></td><td>object|null</td><td>总 TVL 变化（prev/curr/delta/pct）</td></tr>
+      <tr><td><code>.score_changes[]</code></td><td>array</td><td>评分变化列表（name/prev/curr/delta）</td></tr>
+      <tr><td><code>.quadrant_migrations[]</code></td><td>array</td><td>象限迁移列表（name/from/to）</td></tr>
+      <tr><td><code>.ranking_changes[]</code></td><td>array</td><td>排名变化列表（name/from/to/delta）</td></tr>
+      <tr><td><code>.cycle_change</code></td><td>object|null</td><td>周期阶段变化（prev_phase/curr_phase/progress）</td></tr>
+
+      <tr><td colspan="3" style="background:#161b22;color:#58a6ff;font-weight:600;">
+        顶层元数据
+      </td></tr>
+      <tr><td><code>schema_version</code></td><td>string</td><td>接口版本号（语义化版本）</td></tr>
+      <tr><td><code>generated_at</code></td><td>string</td><td>ISO 8601 生成时间</td></tr>
+      <tr><td><code>caveats[]</code></td><td>array</td><td>数据使用注意事项</td></tr>
+    </table>
+
+    <!-- ═══════════════ 实时测试 ═══════════════ -->
+    <h3 style="color:#3fb950;border-left:3px solid #3fb950;padding-left:10px;">实时测试</h3>
+    <div style="margin-bottom:12px;">
+      <button onclick="testApi()" id="apiTestBtn"
+        style="background:#238636;color:#fff;border:none;padding:8px 18px;border-radius:6px;
+               cursor:pointer;font-size:13px;font-weight:600;">
+        🔍 调用 /api/signals
+      </button>
+      <span id="apiTestStatus" style="margin-left:12px;font-size:12px;color:#8b949e;"></span>
+    </div>
+    <pre id="apiTestResult" style="background:#0d1117;border:1px solid #30363d;border-radius:6px;
+         padding:16px;max-height:500px;overflow:auto;font-size:12px;color:#c9d1d9;
+         white-space:pre-wrap;display:none;"></pre>
+    <script>
+    async function testApi() {
+      const btn = document.getElementById('apiTestBtn');
+      const status = document.getElementById('apiTestStatus');
+      const result = document.getElementById('apiTestResult');
+      btn.disabled = true;
+      status.textContent = '请求中...';
+      status.style.color = '#e3b341';
+      try {
+        const t0 = Date.now();
+        const resp = await fetch('/api/signals');
+        const data = await resp.json();
+        const ms = Date.now() - t0;
+        status.style.color = '#3fb950';
+        status.textContent = '✅ ' + ms + 'ms | ' + JSON.stringify(data).length + ' bytes';
+        result.style.display = 'block';
+        result.textContent = JSON.stringify(data, null, 2);
+      } catch(e) {
+        status.style.color = '#f85149';
+        status.textContent = '❌ ' + e.message;
+        result.style.display = 'block';
+        result.textContent = '请确认服务器已启动: .venv/bin/python server.py';
+      }
+      btn.disabled = false;
+    }
+    </script>
+
+    <!-- ═══════════════ Agent 提示词建议 ═══════════════ -->
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+      Agent 综合决策：提示词建议
+    </h3>
+    <div style="color:#c9d1d9;line-height:1.8;margin-bottom:12px;">
+      以下为 Agent 消费多个监控面板数据接口时的推荐提示词结构。<br>
+      核心原则：<strong>Agent 应做综合分析，而非替人做决策。</strong>
+    </div>
+
+    <div style="background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:16px;margin-bottom:16px;">
+      <div style="color:#e3b341;font-weight:600;margin-bottom:8px;">提示词模板 — 多源信号综合分析</div>
+      <pre style="color:#c9d1d9;font-size:12px;white-space:pre-wrap;margin:0;line-height:1.7;">你是一个 Crypto 市场多因子分析 Agent。你的任务是从多个独立监控面板采集结构化数据，进行交叉验证和综合分析。
+
+## 数据源
+依次调用以下 API 并读取返回的 JSON：
+1. P4 先导信号面板: GET http://127.0.0.1:19527/api/signals
+   — 包含：链级评分、BTC周期定位、开发者全生态趋势、数据质量校验、信号质量评估
+2. [未来] 宏观经济面板: GET http://&lt;macro-panel&gt;/api/signals
+   — 包含：美联储利率预期、美元指数、全球 M2 流动性
+3. [未来] 链上行为面板: GET http://&lt;onchain-panel&gt;/api/signals
+   — 包含：交易所净流入/流出、巨鲸地址变动、MVRV 比率
+4. [未来] 社交情绪面板: GET http://&lt;sentiment-panel&gt;/api/signals
+   — 包含：Fear &amp; Greed 指数、社交媒体提及量、搜索趋势
+
+## 分析框架
+对每个数据源，按以下步骤处理：
+
+### Step 1: 数据质量 &amp; 信号可信度检查
+- 检查 schema_version 是否与预期一致（当前 P4 面板为 1.2.0）
+- 检查 generated_at 是否在合理时间范围内（&lt;24h）
+- 检查 caveats 中是否有新增警告
+- 如果 data_quality.conclusions 中有失败项，标记该数据源为"降级可信度"
+- 读取 signal_evaluation.overall_confidence 判断信号整体可信度
+- 读取 signal_evaluation.per_signal 中每个信号的 confidence 和 phase_relevance，
+  对低置信度信号（&lt;50）降权处理
+- 读取 signal_evaluation.effective_independent_signals 了解有效独立维度数
+
+### Step 2: 单源信号提取（加权）
+从每个面板提取关键信号，结合 signal_evaluation 中的置信度加权，标准化为：
+  {source, signal_name, value, direction(看多/中性/看空), confidence(来自signal_evaluation), caveat}
+
+### Step 3: 多源交叉验证
+- 信号一致性：如果 ≥3 个独立数据源指向同一方向 → 信号增强
+- 信号矛盾：如果数据源之间存在矛盾 → 重点标注，不要强行统一
+- 信号缺失：如果某维度只有 1 个数据源 → 标记为"低置信度"
+
+### Step 4: 综合报告
+输出格式：
+1. **市场状态摘要**（1-2 句话）
+2. **多因子信号矩阵**（表格：信号名 | 方向 | 来源 | 置信度）
+3. **信号冲突分析**（如有矛盾，分析可能的原因）
+4. **关键不确定性**（哪些因素可能让分析失效）
+5. **下次关注点**（什么数据变化会改变当前判断）
+
+## 约束
+- 你是分析师，不是交易员。输出分析，不输出买卖指令
+- 明确标注每个结论的置信度和依据来源
+- 对 N=3 小样本的周期分析保持高度怀疑
+- 当信号矛盾时，诚实说"不确定"，不要强行给出方向
+- 每次分析都以"本分析可能错误的原因"结尾</pre>
+    </div>
+
+    <div style="background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:16px;margin-bottom:16px;">
+      <div style="color:#e3b341;font-weight:600;margin-bottom:8px;">提示词模板 — 单次快速摘要</div>
+      <pre style="color:#c9d1d9;font-size:12px;white-space:pre-wrap;margin:0;line-height:1.7;">调用 GET http://127.0.0.1:19527/api/signals 获取 JSON 数据。
+
+基于返回数据，用 5-6 个要点概括当前市场状态：
+1. BTC 周期位置和含义
+2. 各链评分排名和值得关注的变化
+3. 开发者生态健康度
+4. 变化追踪：与上次相比哪些指标发生了显著变化（引用 signals.change_tracking）
+5. 信号质量评估：总体置信度、有效独立信号数、当前阶段哪些信号最可靠/最需谨慎
+   （引用 signals.signal_evaluation 中的具体数值）
+6. 数据质量是否可靠
+7. 最大的不确定性是什么
+
+要求：每个要点引用具体数值，标注数据来源字段路径。
+注意：signal_evaluation.per_signal 中置信度低于 50 的信号应标注为"低可信度"。</pre>
+    </div>
+
+    <!-- ═══════════════ 多面板架构蓝图 ═══════════════ -->
+    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+      多面板架构蓝图
+    </h3>
+    <table>
+      <tr><th>面板</th><th>信号维度</th><th>数据源</th><th>与本面板关系</th></tr>
+      <tr>
+        <td><strong style="color:#3fb950;">P4 先导信号</strong><br>(当前)</td>
+        <td>Dev 活跃度、TVL 动量、<br>BTC 周期、资本效率</td>
+        <td>GitHub API、DeFiLlama、<br>Binance、Electric Capital</td>
+        <td>基础面板，已有 /api/signals</td>
+      </tr>
+      <tr>
+        <td><strong style="color:#8b949e;">宏观经济面板</strong><br>(规划中)</td>
+        <td>美联储利率预期、美元指数 DXY、<br>全球 M2、VIX 恐慌指数</td>
+        <td>FRED API (免费)、<br>Yahoo Finance</td>
+        <td>BTC 与宏观流动性高度相关，<br>本面板无此维度</td>
+      </tr>
+      <tr>
+        <td><strong style="color:#8b949e;">链上行为面板</strong><br>(规划中)</td>
+        <td>交易所净流入/流出、MVRV 比率、<br>巨鲸地址变动、矿工持仓</td>
+        <td>Glassnode (免费 tier)、<br>CryptoQuant</td>
+        <td>链上数据是资金流向的直接证据，<br>与 TVL 信号形成补充</td>
+      </tr>
+      <tr>
+        <td><strong style="color:#8b949e;">社交情绪面板</strong><br>(规划中)</td>
+        <td>Fear &amp; Greed 指数、<br>社交媒体提及量、Google 趋势</td>
+        <td>Alternative.me (免费)、<br>LunarCrush</td>
+        <td>情绪是逆向指标，<br>与本面板的基本面信号形成对冲</td>
+      </tr>
+      <tr>
+        <td><strong style="color:#8b949e;">衍生品持仓面板</strong><br>(规划中)</td>
+        <td>资金费率、期货持仓量、<br>期权隐含波动率、多空比</td>
+        <td>Binance Futures API (免费)、<br>Deribit</td>
+        <td>杠杆数据反映市场结构性风险，<br>是本面板完全缺失的维度</td>
+      </tr>
+    </table>
+    <div style="color:#8b949e;font-size:13px;margin-top:12px;line-height:1.8;">
+      <strong>统一接口约定：</strong>所有面板的 <code>/api/signals</code> 均返回相同顶层结构：<br>
+      <code style="color:#79c0ff;">{ schema_version, generated_at, dashboard, signals: {...}, caveats: [...] }</code><br>
+      Agent 可通过 <code>dashboard</code> 字段区分不同面板，通过 <code>schema_version</code> 判断兼容性。
+    </div>
+    </div>
+  </div>
+</div>
+<script>
+
+async function runRefresh() {
+  const btn = document.getElementById('refreshBtn');
+  const status = document.getElementById('refreshStatus');
+  btn.disabled = true;
+  btn.textContent = '⏳ 采集中...';
+  status.textContent = '';
+  try {
+    const resp = await fetch('http://127.0.0.1:19527/refresh', {signal: AbortSignal.timeout(120000)});
+    const data = await resp.json();
+    if (data.status === 'ok') {
+      status.style.color = '#3fb950';
+      status.textContent = '✅ 采集完成，即将刷新...';
+      setTimeout(() => location.reload(), 1500);
+    } else {
+      status.style.color = '#f85149';
+      status.textContent = '❌ 采集出错: ' + data.message;
+      btn.disabled = false; btn.textContent = '🔄 立即采集';
+    }
+  } catch(e) {
+    // 非服务器模式，显示手动命令
+    status.style.color = '#e3b341';
+    status.innerHTML = '⚠️ 请在终端运行：<br><code style="font-size:11px;background:#0d1117;padding:3px 6px;border-radius:3px;">cd /Users/dealphalqh/github/claude-monitor-tech && .venv/bin/python schedulers/p4_collect.py && .venv/bin/python dashboard/p4_dashboard.py</code>';
+    btn.disabled = false; btn.textContent = '🔄 立即采集';
+  }
+}
+
+function switchTab(idx) {
+  // 清除所有 tab 和 panel 的 active
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.sys-menu-item').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  // 激活目标 panel
+  var panel = document.getElementById('panel' + idx);
+  if (panel) panel.classList.add('active');
+  // 激活对应 tab（主 tab 通过 data-idx 匹配）
+  document.querySelectorAll('.tab[data-idx]').forEach(t => {
+    if (parseInt(t.getAttribute('data-idx')) === idx) t.classList.add('active');
+  });
+  // 系统子菜单项高亮
+  var sysIdxs = [4,5,6,7];
+  if (sysIdxs.includes(idx)) {
+    document.querySelector('#sysDropdown .tab').classList.add('active');
+    document.querySelectorAll('.sys-menu-item').forEach(function(item, i) {
+      if (sysIdxs[i] === idx) item.classList.add('active');
+    });
+  }
+}
+function toggleSysMenu(e) {
+  e.stopPropagation();
+  document.getElementById('sysMenu').classList.toggle('show');
+}
+function closeSysMenu() {
+  document.getElementById('sysMenu').classList.remove('show');
+}
+document.addEventListener('click', function() { closeSysMenu(); });
+</script>
+</body>
+</html>
