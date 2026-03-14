@@ -11,9 +11,21 @@ ROOT = Path(__file__).parent.parent
 
 def seed_github():
     conn = sqlite3.connect(ROOT / "data" / "p4_github.db")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS github_activity (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts          TEXT NOT NULL,
+            repo_name   TEXT NOT NULL,
+            repo_slug   TEXT NOT NULL,
+            commits_4w  INTEGER,
+            commits_1w  INTEGER,
+            contributors_total INTEGER,
+            UNIQUE(ts, repo_slug)
+        )
+    """)
     repos = [
         ("Ethereum","ethereum/go-ethereum"),
-        ("Solana","solana-labs/solana"),
+        ("Solana","anza-xyz/agave"),
         ("Bitcoin","bitcoin/bitcoin"),
         ("Arbitrum","OffchainLabs/nitro"),
         ("Optimism","ethereum-optimism/optimism"),
@@ -53,6 +65,30 @@ def seed_github():
 
 def seed_tvl():
     conn = sqlite3.connect(ROOT / "data" / "p4_tvl.db")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS protocol_tvl (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts          TEXT NOT NULL,
+            protocol    TEXT NOT NULL,
+            chain       TEXT,
+            tvl_usd     REAL,
+            change_1d   REAL,
+            change_7d   REAL,
+            category    TEXT,
+            UNIQUE(ts, protocol, chain)
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS chain_tvl (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts        TEXT NOT NULL,
+            chain     TEXT NOT NULL,
+            tvl_usd   REAL,
+            change_1d REAL,
+            change_7d REAL,
+            UNIQUE(ts, chain)
+        )
+    """)
     chains = ["Ethereum","Solana","BSC","Tron","Base","Arbitrum","Polygon","Avalanche","Sui","Optimism"]
     base_tvl = {
         "Ethereum":55.54,"Solana":6.60,"BSC":6.04,"Tron":4.06,
@@ -74,7 +110,34 @@ def seed_tvl():
     conn.close()
     print("TVL 模拟历史数据注入完成")
 
+def seed_btc():
+    conn = sqlite3.connect(ROOT / "data" / "p4_btc.db")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS btc_price (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts         TEXT NOT NULL,
+            price_usd  REAL NOT NULL,
+            market_cap REAL,
+            volume_24h REAL,
+            UNIQUE(ts)
+        )
+    """)
+    base_ts = datetime(2026, 3, 9, 7, 35)
+    base_price = 82000
+    for weeks_ago in range(4, 0, -1):
+        ts = (base_ts - timedelta(weeks=weeks_ago)).strftime("%Y-%m-%dT%H:%M")
+        noise = random.uniform(-0.05, 0.05)
+        price = base_price * (1 + noise)
+        conn.execute("""
+            INSERT OR IGNORE INTO btc_price (ts, price_usd, market_cap, volume_24h)
+            VALUES (?, ?, ?, ?)
+        """, (ts, round(price, 2), round(price * 19.8e6, 2), round(random.uniform(20e9, 40e9), 2)))
+    conn.commit()
+    conn.close()
+    print("BTC 模拟历史数据注入完成")
+
 if __name__ == "__main__":
     seed_github()
     seed_tvl()
-    print("完成，可运行 dashboard/p4_dashboard.py 查看趋势图")
+    seed_btc()
+    print("完成，可运行 python -m src.dashboard.p4_dashboard 查看趋势图")

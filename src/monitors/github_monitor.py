@@ -8,9 +8,8 @@ import requests
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
-DB_PATH = Path(__file__).parent.parent / "data" / "p4_github.db"
+from src.config import DB_GITHUB as DB_PATH, GITHUB_TOKEN
 
 # 监控的核心协议仓库
 REPOS = {
@@ -25,24 +24,24 @@ REPOS = {
 }
 
 HEADERS = {"Accept": "application/vnd.github+json"}
+if GITHUB_TOKEN:
+    HEADERS["Authorization"] = f"Bearer {GITHUB_TOKEN}"
 
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS github_activity (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            ts          TEXT NOT NULL,
-            repo_name   TEXT NOT NULL,
-            repo_slug   TEXT NOT NULL,
-            commits_4w  INTEGER,   -- 最近4周提交总数
-            commits_1w  INTEGER,   -- 最近1周提交数
-            contributors_total INTEGER,
-            UNIQUE(ts, repo_slug)
-        )
-    """)
-    conn.commit()
-    conn.close()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS github_activity (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts          TEXT NOT NULL,
+                repo_name   TEXT NOT NULL,
+                repo_slug   TEXT NOT NULL,
+                commits_4w  INTEGER,   -- 最近4周提交总数
+                commits_1w  INTEGER,   -- 最近1周提交数
+                contributors_total INTEGER,
+                UNIQUE(ts, repo_slug)
+            )
+        """)
 
 
 def fetch_commit_counts(repo_slug: str) -> dict:
@@ -56,9 +55,9 @@ def fetch_commit_counts(repo_slug: str) -> dict:
     since_1w = now - timedelta(weeks=1)
 
     try:
-        # 一次获取 4 周全部 commits（含日期），最多 5 页
+        # 一次获取 4 周全部 commits（含日期），最多 10 页
         all_dates = []
-        for page in range(1, 6):
+        for page in range(1, 11):
             url = (f"https://api.github.com/repos/{repo_slug}/commits"
                    f"?since={since_4w}&per_page=100&page={page}")
             r = requests.get(url, headers=HEADERS, timeout=15)
@@ -115,48 +114,46 @@ def fetch_contributors_count(repo_slug: str):
 def collect():
     init_db()
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
-    conn = sqlite3.connect(DB_PATH)
     results = []
 
-    for name, slug in REPOS.items():
-        print(f"  采集 {name} ({slug}) ...")
-        counts = fetch_commit_counts(slug)
-        contribs = fetch_contributors_count(slug)
-        row = {
-            "ts": ts,
-            "repo_name": name,
-            "repo_slug": slug,
-            "commits_4w": counts.get("commits_4w"),
-            "commits_1w": counts.get("commits_1w"),
-            "contributors_total": contribs,
-        }
-        results.append(row)
-        try:
-            conn.execute("""
-                INSERT OR IGNORE INTO github_activity
-                (ts, repo_name, repo_slug, commits_4w, commits_1w, contributors_total)
-                VALUES (:ts, :repo_name, :repo_slug, :commits_4w, :commits_1w, :contributors_total)
-            """, row)
-            conn.commit()
-        except Exception as e:
-            print(f"  [db] insert error: {e}")
-        time.sleep(1.2)  # 避免触发限流
+    with sqlite3.connect(DB_PATH) as conn:
+        for name, slug in REPOS.items():
+            print(f"  采集 {name} ({slug}) ...")
+            counts = fetch_commit_counts(slug)
+            contribs = fetch_contributors_count(slug)
+            row = {
+                "ts": ts,
+                "repo_name": name,
+                "repo_slug": slug,
+                "commits_4w": counts.get("commits_4w"),
+                "commits_1w": counts.get("commits_1w"),
+                "contributors_total": contribs,
+            }
+            results.append(row)
+            try:
+                conn.execute("""
+                    INSERT OR IGNORE INTO github_activity
+                    (ts, repo_name, repo_slug, commits_4w, commits_1w, contributors_total)
+                    VALUES (:ts, :repo_name, :repo_slug, :commits_4w, :commits_1w, :contributors_total)
+                """, row)
+                conn.commit()
+            except Exception as e:
+                print(f"  [db] insert error: {e}")
+            time.sleep(1.2)  # 避免触发限流
 
-    conn.close()
     print(f"[github] 采集完成，共 {len(results)} 个协议，时间戳: {ts}")
     return results
 
 
 def latest_summary() -> list[dict]:
     """读取最新一次采集结果"""
-    conn = sqlite3.connect(DB_PATH)
-    rows = conn.execute("""
-        SELECT repo_name, repo_slug, commits_4w, commits_1w, contributors_total, ts
-        FROM github_activity
-        WHERE ts = (SELECT MAX(ts) FROM github_activity)
-        ORDER BY commits_4w DESC
-    """).fetchall()
-    conn.close()
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute("""
+            SELECT repo_name, repo_slug, commits_4w, commits_1w, contributors_total, ts
+            FROM github_activity
+            WHERE ts = (SELECT MAX(ts) FROM github_activity)
+            ORDER BY commits_4w DESC
+        """).fetchall()
     return [
         dict(zip(["name","slug","commits_4w","commits_1w","contributors","ts"], r))
         for r in rows

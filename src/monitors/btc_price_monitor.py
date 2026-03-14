@@ -9,29 +9,24 @@ import requests
 import sqlite3
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 
 import pandas as pd
 
-DB_PATH = Path(__file__).parent.parent / "data" / "p4_btc.db"
-
-COINGECKO_BASE = "https://api.coingecko.com/api/v3"
+from src.config import DB_BTC as DB_PATH, COINGECKO_BASE
 
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS btc_price (
-            id         INTEGER PRIMARY KEY AUTOINCREMENT,
-            ts         TEXT NOT NULL,
-            price_usd  REAL NOT NULL,
-            market_cap REAL,
-            volume_24h REAL,
-            UNIQUE(ts)
-        )
-    """)
-    conn.commit()
-    conn.close()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS btc_price (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts         TEXT NOT NULL,
+                price_usd  REAL NOT NULL,
+                market_cap REAL,
+                volume_24h REAL,
+                UNIQUE(ts)
+            )
+        """)
 
 
 def fetch_current_price() -> dict:
@@ -108,19 +103,17 @@ def collect():
         print("  [btc] 采集失败：无法获取价格数据")
         return None
 
-    conn = sqlite3.connect(DB_PATH)
     row = {
         "ts": ts,
         "price_usd": data["price_usd"],
         "market_cap": data.get("market_cap"),
         "volume_24h": data.get("volume_24h"),
     }
-    conn.execute("""
-        INSERT OR REPLACE INTO btc_price (ts, price_usd, market_cap, volume_24h)
-        VALUES (:ts, :price_usd, :market_cap, :volume_24h)
-    """, row)
-    conn.commit()
-    conn.close()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("""
+            INSERT OR REPLACE INTO btc_price (ts, price_usd, market_cap, volume_24h)
+            VALUES (:ts, :price_usd, :market_cap, :volume_24h)
+        """, row)
     print(f"  BTC 价格采集完成: ${data['price_usd']:,.0f} @ {ts}")
     return row
 
@@ -134,19 +127,17 @@ def backfill(days: int = 365):
         print("  [btc] 回填失败：无数据返回")
         return 0
 
-    conn = sqlite3.connect(DB_PATH)
-    count = 0
-    for rec in records:
-        try:
-            conn.execute("""
-                INSERT OR IGNORE INTO btc_price (ts, price_usd, market_cap, volume_24h)
-                VALUES (:ts, :price_usd, :market_cap, :volume_24h)
-            """, rec)
-            count += 1
-        except Exception:
-            pass
-    conn.commit()
-    conn.close()
+    with sqlite3.connect(DB_PATH) as conn:
+        count = 0
+        for rec in records:
+            try:
+                conn.execute("""
+                    INSERT OR IGNORE INTO btc_price (ts, price_usd, market_cap, volume_24h)
+                    VALUES (:ts, :price_usd, :market_cap, :volume_24h)
+                """, rec)
+                count += 1
+            except Exception as e:
+                print(f"  [btc] backfill skip: {e}")
     print(f"  [btc] 回填完成: {count}/{len(records)} 条记录")
     return count
 
@@ -154,12 +145,11 @@ def backfill(days: int = 365):
 def load_price_history() -> pd.DataFrame:
     """加载全部 BTC 价格历史为 DataFrame"""
     init_db()
-    conn = sqlite3.connect(DB_PATH)
-    df = pd.read_sql("""
-        SELECT ts, price_usd, market_cap, volume_24h
-        FROM btc_price ORDER BY ts
-    """, conn)
-    conn.close()
+    with sqlite3.connect(DB_PATH) as conn:
+        df = pd.read_sql("""
+            SELECT ts, price_usd, market_cap, volume_24h
+            FROM btc_price ORDER BY ts
+        """, conn)
     if not df.empty:
         df["ts"] = pd.to_datetime(df["ts"])
     return df
@@ -167,12 +157,11 @@ def load_price_history() -> pd.DataFrame:
 
 def latest_price() -> dict:
     """获取数据库中最新一条 BTC 价格"""
-    conn = sqlite3.connect(DB_PATH)
-    row = conn.execute("""
-        SELECT ts, price_usd, market_cap, volume_24h
-        FROM btc_price ORDER BY ts DESC LIMIT 1
-    """).fetchone()
-    conn.close()
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("""
+            SELECT ts, price_usd, market_cap, volume_24h
+            FROM btc_price ORDER BY ts DESC LIMIT 1
+        """).fetchone()
     if row:
         return dict(zip(["ts", "price_usd", "market_cap", "volume_24h"], row))
     return {}

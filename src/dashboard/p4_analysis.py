@@ -13,47 +13,40 @@ P4 投资信号分析引擎
 import sqlite3
 import pandas as pd
 import numpy as np
-from pathlib import Path
 from datetime import datetime
 
-ROOT = Path(__file__).parent.parent
-DB_GITHUB = ROOT / "data" / "p4_github.db"
-DB_TVL    = ROOT / "data" / "p4_tvl.db"
-DB_BTC    = ROOT / "data" / "p4_btc.db"
+from src.config import DB_GITHUB, DB_TVL, DB_BTC
 
 
 # ── 数据加载 ──────────────────────────────────────────────────
 
 def load_github_history() -> pd.DataFrame:
-    conn = sqlite3.connect(DB_GITHUB)
-    df = pd.read_sql("""
-        SELECT repo_name, commits_4w, commits_1w, contributors_total, ts
-        FROM github_activity ORDER BY ts
-    """, conn)
-    conn.close()
+    with sqlite3.connect(DB_GITHUB) as conn:
+        df = pd.read_sql("""
+            SELECT repo_name, commits_4w, commits_1w, contributors_total, ts
+            FROM github_activity ORDER BY ts
+        """, conn)
     df["ts"] = pd.to_datetime(df["ts"])
     return df
 
 
 def load_tvl_history() -> pd.DataFrame:
-    conn = sqlite3.connect(DB_TVL)
-    df = pd.read_sql("""
-        SELECT chain, tvl_usd, change_1d, change_7d, ts
-        FROM chain_tvl ORDER BY ts
-    """, conn)
-    conn.close()
+    with sqlite3.connect(DB_TVL) as conn:
+        df = pd.read_sql("""
+            SELECT chain, tvl_usd, change_1d, change_7d, ts
+            FROM chain_tvl ORDER BY ts
+        """, conn)
     df["ts"] = pd.to_datetime(df["ts"])
     df["tvl_b"] = df["tvl_usd"] / 1e9
     return df
 
 
 def load_protocol_history() -> pd.DataFrame:
-    conn = sqlite3.connect(DB_TVL)
-    df = pd.read_sql("""
-        SELECT protocol, chain, tvl_usd, change_1d, change_7d, category, ts
-        FROM protocol_tvl ORDER BY ts
-    """, conn)
-    conn.close()
+    with sqlite3.connect(DB_TVL) as conn:
+        df = pd.read_sql("""
+            SELECT protocol, chain, tvl_usd, change_1d, change_7d, category, ts
+            FROM protocol_tvl ORDER BY ts
+        """, conn)
     df["ts"] = pd.to_datetime(df["ts"])
     df["tvl_b"] = df["tvl_usd"] / 1e9
     return df
@@ -62,12 +55,11 @@ def load_protocol_history() -> pd.DataFrame:
 def load_btc_price_history() -> pd.DataFrame:
     if not DB_BTC.exists():
         return pd.DataFrame(columns=["ts", "price_usd", "market_cap", "volume_24h"])
-    conn = sqlite3.connect(DB_BTC)
-    df = pd.read_sql("""
-        SELECT ts, price_usd, market_cap, volume_24h
-        FROM btc_price ORDER BY ts
-    """, conn)
-    conn.close()
+    with sqlite3.connect(DB_BTC) as conn:
+        df = pd.read_sql("""
+            SELECT ts, price_usd, market_cap, volume_24h
+            FROM btc_price ORDER BY ts
+        """, conn)
     if not df.empty:
         df["ts"] = pd.to_datetime(df["ts"])
     return df
@@ -168,16 +160,23 @@ def compute_opportunity_scores(gh_snap: pd.DataFrame, tvl_snap: pd.DataFrame,
     gh = gh_snap[["repo_name", "commits_4w", "commits_1w", "contributors_total"]].copy()
     gh = gh.rename(columns={"repo_name": "name"})
 
-    # 合并（链名映射）
-    chain_map = {
+    # 合并（链名映射：GitHub repo_name → TVL chain name）
+    # TVL 侧链名已经标准化（tvl_monitor 中 CHAIN_ALIAS 处理过）
+    # GitHub 侧 repo_name 与 TVL chain name 大部分一致，不一致的需要映射
+    gh_to_tvl_map = {
         "Ethereum": "Ethereum", "Solana": "Solana",
         "Arbitrum": "Arbitrum", "Optimism": "Optimism",
         "Base": "Base", "Sui": "Sui",
+        # Bitcoin/Aptos 在 GitHub 中有但 TVL 中没有，保留以展示开发数据
+        "Bitcoin": "Bitcoin", "Aptos": "Aptos",
     }
-    gh["chain_key"] = gh["name"].map(chain_map)
+    gh["chain_key"] = gh["name"].map(gh_to_tvl_map)
     tvl["chain_key"] = tvl["name"]
+    # outer merge: 保留所有 TVL 链（即使没有 GitHub 数据）和所有 GitHub 链（即使没有 TVL）
     merged = pd.merge(tvl, gh[["chain_key","commits_4w","commits_1w","contributors_total"]],
-                      on="chain_key", how="left")
+                      on="chain_key", how="outer")
+    # 对 outer merge 产生的缺失 name 列，用 chain_key 填充
+    merged["name"] = merged["name"].fillna(merged["chain_key"])
 
     # --- 归一化各维度到0-100 ---
     def norm(s):
@@ -191,6 +190,7 @@ def compute_opportunity_scores(gh_snap: pd.DataFrame, tvl_snap: pd.DataFrame,
     merged["change_7d"]  = merged["change_7d"].fillna(0)
     merged["change_1d"]  = merged["change_1d"].fillna(0)
     merged["contributors_total"] = merged["contributors_total"].fillna(0)
+    merged["tvl_b"]      = merged["tvl_b"].fillna(0)
 
     # TVL动量分（40%）
     merged["tvl_momentum"]  = norm(merged["change_7d"]) * 0.6 + norm(merged["change_1d"]) * 0.4
@@ -204,7 +204,7 @@ def compute_opportunity_scores(gh_snap: pd.DataFrame, tvl_snap: pd.DataFrame,
 
     # 综合得分（支持周期感知权重）
     if cycle_info is not None:
-        from dashboard.btc_cycle import get_adjusted_weights
+        from src.dashboard.btc_cycle import get_adjusted_weights
         w = get_adjusted_weights(cycle_info)
         w_tvl = w["tvl_weight"]
         w_dev = w["dev_weight"]
@@ -316,7 +316,7 @@ def generate_text_report(scores: pd.DataFrame, tvl_hist: pd.DataFrame, gh_hist: 
     # ── 第四章：BTC 周期定位（整合所有周期内容，去重） ──
     if cycle_info is not None:
         sec += 1
-        from dashboard.btc_cycle import (
+        from src.dashboard.btc_cycle import (
             get_adjusted_weights, get_phase_date_ranges,
             get_current_vs_history, format_historical_comparison,
             generate_cycle_phase_advice,
@@ -361,7 +361,7 @@ def generate_text_report(scores: pd.DataFrame, tvl_hist: pd.DataFrame, gh_hist: 
         if not btc_price_hist.empty:
             current_btc_price = btc_price_hist["price_usd"].iloc[-1]
         else:
-            from dashboard.btc_cycle import load_btc_monthly_history
+            from src.dashboard.btc_cycle import load_btc_monthly_history
             monthly = load_btc_monthly_history()
             if not monthly.empty:
                 current_btc_price = monthly["price_usd"].iloc[-1]
@@ -511,7 +511,7 @@ def run_analysis():
     gh_hist  = detect_trend_direction(gh_hist, "commits_4w", "repo_name")
 
     # BTC 减半周期
-    from dashboard.btc_cycle import get_current_cycle_info
+    from src.dashboard.btc_cycle import get_current_cycle_info
     cycle_info = get_current_cycle_info()
 
     scores   = compute_opportunity_scores(gh_snap, tvl_snap, cycle_info=cycle_info)

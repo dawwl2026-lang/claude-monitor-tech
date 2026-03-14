@@ -448,13 +448,20 @@ def format_signal_eval_html(eval_result: dict) -> str:
 
     html = []
 
-    # ── 标题 ──
+    # ── 标题 + 目录 ──
     html.append(f"""
+    <style>html {{ scroll-behavior: smooth; }} h3 {{ scroll-margin-top: 16px; }}</style>
     <div style="margin-bottom:24px;">
       <h2 style="color:#58a6ff;margin:0 0 8px;">📊 信号质量评估报告</h2>
       <div style="color:#8b949e;font-size:13px;">
         评估范围：{n_chains} 条链 × 5 个信号维度 | 当前周期阶段：{phase_cn}
       </div>
+      <nav style="margin-top:12px;">
+        <a class="toc-link" href="#eval-quality">逐信号评估</a>
+        <a class="toc-link" href="#eval-independence">独立性分析</a>
+        <a class="toc-link" href="#eval-temporal">时效特征</a>
+        <a class="toc-link" href="#eval-limitations">局限性</a>
+      </nav>
     </div>
     """)
 
@@ -462,20 +469,17 @@ def format_signal_eval_html(eval_result: dict) -> str:
     overall_color = _confidence_color(overall)
     html.append(f"""
     <div style="display:flex;gap:24px;margin-bottom:24px;flex-wrap:wrap;">
-      <div style="background:#161b22;border:1px solid #30363d;border-radius:12px;
-                  padding:20px 28px;text-align:center;min-width:180px;">
-        <div style="font-size:42px;font-weight:700;color:{overall_color};">{overall}</div>
-        <div style="color:#8b949e;font-size:13px;margin-top:4px;">总体置信度</div>
-        <div style="color:#6e7681;font-size:11px;">（0-100，越高越可信）</div>
+      <div class="metric-card">
+        <div class="metric-value" style="color:{overall_color};">{overall}</div>
+        <div class="metric-label">总体置信度</div>
+        <div class="metric-sub">（0-100，越高越可信）</div>
       </div>
-      <div style="background:#161b22;border:1px solid #30363d;border-radius:12px;
-                  padding:20px 28px;text-align:center;min-width:180px;">
-        <div style="font-size:42px;font-weight:700;color:#58a6ff;">{eff_dims}</div>
-        <div style="color:#8b949e;font-size:13px;margin-top:4px;">有效独立信号数</div>
-        <div style="color:#6e7681;font-size:11px;">（名义 3 个基础信号）</div>
+      <div class="metric-card">
+        <div class="metric-value" style="color:#58a6ff;">{eff_dims}</div>
+        <div class="metric-label">有效独立信号数</div>
+        <div class="metric-sub">（名义 3 个基础信号）</div>
       </div>
-      <div style="background:#161b22;border:1px solid #30363d;border-radius:12px;
-                  padding:20px 28px;flex:1;min-width:300px;">
+      <div class="metric-card" style="flex:1;min-width:300px;text-align:left;">
         <div style="color:#e3b341;font-size:14px;font-weight:600;margin-bottom:8px;">
           ⚡ 当前阶段建议
         </div>
@@ -486,7 +490,7 @@ def format_signal_eval_html(eval_result: dict) -> str:
 
     # ── 信号质量雷达图（CSS 纯文字版，兼容性最好） ──
     html.append("""
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+    <h3 class="section-title" id="eval-quality">
       逐信号质量评估
     </h3>
     """)
@@ -563,9 +567,8 @@ def format_signal_eval_html(eval_result: dict) -> str:
           <span style="color:#c9d1d9;font-size:13px;font-weight:600;">{name_cn}</span>
           <span style="color:{color};font-size:13px;font-weight:700;">{conf}/100</span>
         </div>
-        <div style="background:#21262d;border-radius:4px;height:18px;position:relative;">
-          <div style="background:{color};height:100%;border-radius:4px;width:{width}%;
-                      transition:width 0.3s;"></div>
+        <div class="progress-bar">
+          <div class="progress-fill" style="background:{color};width:{width}%;"></div>
         </div>
         <div style="display:flex;gap:16px;margin-top:3px;font-size:11px;color:#6e7681;">
           <span>数据质量 {dq}</span>
@@ -580,7 +583,7 @@ def format_signal_eval_html(eval_result: dict) -> str:
     # ── 独立性分析：相关矩阵 ──
     if corr_matrix:
         html.append("""
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+    <h3 class="section-title" id="eval-independence">
       信号独立性分析（Spearman 相关矩阵）
     </h3>
     <div style="color:#8b949e;font-size:12px;margin-bottom:8px;">
@@ -631,7 +634,7 @@ def format_signal_eval_html(eval_result: dict) -> str:
 
         # ── 改进路径 ──
         html.append(f"""
-    <div style="background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:14px 18px;margin-top:12px;">
+    <div class="card" style="margin-top:12px;">
       <div style="color:#e3b341;font-weight:600;font-size:13px;margin-bottom:8px;">
         📋 信号独立性不足的改进路径
       </div>
@@ -650,14 +653,14 @@ def format_signal_eval_html(eval_result: dict) -> str:
 
     # ── 时效特征图谱 ──
     html.append("""
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+    <h3 class="section-title" id="eval-temporal">
       信号时效特征图谱
     </h3>
     <div style="color:#8b949e;font-size:12px;margin-bottom:12px;">
       信号的领先/滞后特征决定了其在决策链中的位置。
       领先信号用于提前布局，同步信号用于确认，滞后信号用于复盘。
     </div>
-    <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:20px;margin-bottom:16px;">
+    <div class="card" style="margin-bottom:16px;">
       <div style="display:flex;align-items:center;gap:0;position:relative;">
     """)
 
@@ -697,7 +700,7 @@ def format_signal_eval_html(eval_result: dict) -> str:
     # ── 局限性声明 ──
     if limitations:
         html.append("""
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+    <h3 class="section-title" id="eval-limitations">
       评估方法局限性
     </h3>
         """)

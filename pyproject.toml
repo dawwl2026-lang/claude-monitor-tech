@@ -1,0 +1,19 @@
+[project]
+name = "claude-monitor-tech"
+version = "0.1.0"
+description = "Crypto 先导信号监控面板 — 开发活动 + TVL + BTC 周期分析"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31",
+    "pandas>=2.0",
+    "numpy>=1.24",
+    "plotly>=5.18",
+    "pyarrow>=14.0",
+    "kaleido>=0.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "ruff",
+]

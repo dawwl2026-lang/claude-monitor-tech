@@ -1,5 +1,6 @@
 #!/bin/bash
-# LaunchAgent wrapper - 保证环境变量正确
-cd /Users/dealphalqh/github/claude-monitor-tech
-exec /Users/dealphalqh/github/claude-monitor-tech/.venv/bin/python \
-     /Users/dealphalqh/github/claude-monitor-tech/server.py
+# 启动 P4 Dashboard 服务器
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+cd "$PROJECT_DIR"
+exec "$PROJECT_DIR/.venv/bin/python" -m src.server

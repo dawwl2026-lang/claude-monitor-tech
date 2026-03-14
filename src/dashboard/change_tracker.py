@@ -4,14 +4,12 @@
 """
 
 import json
-from datetime import datetime
-from pathlib import Path
+from datetime import datetime, timezone
 from typing import Optional
 
 import pandas as pd
 
-ROOT = Path(__file__).parent.parent
-SNAPSHOT_FILE = ROOT / "data" / "p4_snapshot.json"
+from src.config import SNAPSHOT_FILE
 
 
 def _serialize_scores(scores: pd.DataFrame) -> list[dict]:
@@ -34,12 +32,12 @@ def _serialize_scores(scores: pd.DataFrame) -> list[dict]:
 def save_snapshot(scores: pd.DataFrame, cycle_info: dict = None):
     """保存当前快照到 JSON 文件"""
     snapshot = {
-        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "scores": _serialize_scores(scores),
     }
     if cycle_info:
         snapshot["cycle"] = {
-            "phase": cycle_info.get("phase", ""),
+            "phase": cycle_info.get("phase_en", ""),
             "phase_cn": cycle_info.get("phase_cn", ""),
             "progress_pct": round(cycle_info.get("progress_pct", 0), 4),
         }
@@ -265,8 +263,6 @@ def format_changes_html(changes: Optional[dict]) -> str:
 
 def _wrap_banner(content: str, accent: str) -> str:
     return (
-        f'<div style="background:#161b22;border:1px solid #30363d;border-left:3px solid {accent};'
-        f'border-radius:6px;padding:10px 16px;margin-bottom:12px;font-size:13px;'
-        f'color:#c9d1d9;display:flex;align-items:center;flex-wrap:wrap;gap:6px;">'
+        f'<div class="banner" style="border-left:3px solid {accent};">'
         f'{content}</div>'
     )

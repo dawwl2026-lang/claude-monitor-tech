@@ -20,12 +20,12 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-ROOT     = Path(__file__).parent.parent
-OUT_FILE = ROOT / "dashboard" / "p4_dashboard.html"
-SCHEDULE = ROOT / "data" / "p4_schedule.json"
+from src.config import ROOT, DIST_DIR, SCHEDULE_FILE
 
-sys.path.insert(0, str(ROOT))
-from dashboard.p4_analysis import run_analysis
+OUT_FILE = DIST_DIR / "p4_dashboard.html"
+SCHEDULE = SCHEDULE_FILE
+
+from src.dashboard.p4_analysis import run_analysis
 
 
 # ── 工具 ──────────────────────────────────────────────────────
@@ -36,12 +36,12 @@ def get_schedule_str() -> tuple:
         last = info.get("last_run", "尚未运行")
         nxt  = info.get("next_run", "未知")
     else:
-        from datetime import datetime, timedelta
-        now = datetime.now()
-        days = (7 - now.weekday()) % 7 or 7
-        nxt = (now + timedelta(days=days)).replace(
-            hour=8, minute=0, second=0, microsecond=0
-        ).strftime("%Y-%m-%d %H:%M")
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        next_run = now.replace(hour=8, minute=0, second=0, microsecond=0)
+        if now.hour >= 8:
+            next_run += timedelta(days=1)
+        nxt = next_run.strftime("%Y-%m-%d %H:%M")
         last = now.strftime("%Y-%m-%d %H:%M")
     return last, nxt
 
@@ -212,8 +212,8 @@ def build_tab1(gh_snap: pd.DataFrame, tvl_snap: pd.DataFrame, pro_snap: pd.DataF
              "tvl": sc_tvl[i], "hasTvl": sc_has_tvl[i]}
             for i in range(len(sc_x))]
     scatter_html = f"""
-<div style="background:#161b22;border-radius:6px;overflow:hidden;padding:8px 10px 4px;">
-  <div style="color:#c9d1d9;font-size:13px;font-weight:600;padding:2px 0 6px;">
+<div class="cell" style="padding:8px 10px 4px;">
+  <div style="color:#e6edf3;font-size:13px;font-weight:600;padding:2px 0 6px;">
     📊 开发活跃度 vs 贡献者规模（效率矩阵）
   </div>
   <div style="position:relative;height:455px;">
@@ -326,33 +326,43 @@ def build_tab1(gh_snap: pd.DataFrame, tvl_snap: pd.DataFrame, pro_snap: pd.DataF
     }});
   }})();
   </script>
-  <div style="font-size:11px;color:#8b949e;padding:2px 0 2px;">注：右上=贡献者多且活跃，属最优基本面 | 中位线分割四象限</div>
+  <div class="chart-caption">注：右上=贡献者多且活跃，属最优基本面 | 中位线分割四象限</div>
 </div>"""
 
     # ── 图4: Top20协议TVL ────────────────────────────────────────
-    pro_snap = pro_snap.head(20).sort_values("tvl_b", ascending=True).reset_index(drop=True)
-    pro_colors = [COLOR_UP if (d or 0) >= 0 else COLOR_DOWN
-                  for d in pro_snap["change_1d"].fillna(0)]
-    pro_hover = [
-        (f"<b>{r['protocol']}</b><br>TVL: ${r['tvl_b']:.2f}B<br>"
-         f"24h变化: {fmt_chg(r.get('change_1d'))}<br>类别: {r.get('category','')}")
-        for _, r in pro_snap.iterrows()
-    ]
-    fig4 = go.Figure(go.Bar(
-        x=pro_snap["tvl_b"],
-        y=pro_snap["protocol"],
-        orientation="h",
-        marker_color=pro_colors,
-        text=[f"  ${v:.1f}B" for v in pro_snap["tvl_b"]],
-        textposition="outside",
-        textfont=dict(size=11),
-        hovertext=pro_hover,
-        hoverinfo="text",
-    ))
-    fig4.update_xaxes(title_text="TVL（十亿美元）| 协议TVL反映各DeFi产品资本分布")
-    fig4.update_yaxes(title_text="")
-    _apply_dark(fig4, "🏆 Top 20 协议 TVL 排名", h=620)
-    fig4.update_layout(margin=dict(l=130, r=10, t=50, b=60))  # 覆盖 _apply_dark 的小左边距
+    if pro_snap.empty or "tvl_b" not in pro_snap.columns:
+        fig4 = go.Figure()
+        fig4.add_annotation(
+            text="协议数据尚未采集<br>请先运行数据采集",
+            xref="paper", yref="paper", x=0.5, y=0.5,
+            showarrow=False, font=dict(size=16, color="#8b949e"),
+        )
+        _apply_dark(fig4, "🏆 Top 20 协议 TVL 排名", h=400)
+    else:
+        pro_snap = pro_snap.head(20).sort_values("tvl_b", ascending=True).reset_index(drop=True)
+        fig4_h = max(400, len(pro_snap) * 28 + 80)
+        pro_colors = [COLOR_UP if (d or 0) >= 0 else COLOR_DOWN
+                      for d in pro_snap["change_1d"].fillna(0)]
+        pro_hover = [
+            (f"<b>{r['protocol']}</b><br>TVL: ${r['tvl_b']:.2f}B<br>"
+             f"24h变化: {fmt_chg(r.get('change_1d'))}<br>类别: {r.get('category','')}")
+            for _, r in pro_snap.iterrows()
+        ]
+        fig4 = go.Figure(go.Bar(
+            x=pro_snap["tvl_b"],
+            y=pro_snap["protocol"],
+            orientation="h",
+            marker_color=pro_colors,
+            text=[f"  ${v:.1f}B" for v in pro_snap["tvl_b"]],
+            textposition="outside",
+            textfont=dict(size=11),
+            hovertext=pro_hover,
+            hoverinfo="text",
+        ))
+        fig4.update_xaxes(title_text="TVL（十亿美元）| 协议TVL反映各DeFi产品资本分布")
+        fig4.update_yaxes(title_text="")
+        _apply_dark(fig4, "🏆 Top 20 协议 TVL 排名", h=fig4_h)
+        fig4.update_layout(margin=dict(l=130, r=10, t=50, b=60))
 
     # ── 组合成完整 HTML ──────────────────────────────────────────
     # 从 Plotly 自身 to_html 提取正确的 CDN script 标签（Python 包版本 ≠ JS 版本）
@@ -360,25 +370,29 @@ def build_tab1(gh_snap: pd.DataFrame, tvl_snap: pd.DataFrame, pro_snap: pd.DataF
     _cdn_html = go.Figure().to_html(include_plotlyjs="cdn", full_html=True)
     _script_m = _re.search(r'<script[^>]+src="https://cdn\.plot\.ly/[^"]+"[^>]*></script>', _cdn_html)
     plotly_js = _script_m.group() if _script_m else '<script src="https://cdn.plot.ly/plotly-latest.min.js"></script>'
-    caption_css = "font-size:11px;color:#8b949e;padding:2px 8px 8px;"
     return f"""<!DOCTYPE html>
 <html lang="zh"><head><meta charset="UTF-8">
 {plotly_js}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <style>
-body{{margin:0;background:{DARK_BG};font-family:sans-serif;}}
-.grid{{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px;}}
-.cell{{background:#161b22;border-radius:6px;overflow:hidden;}}
+body{{margin:0;background:{DARK_BG};font-family:'Segoe UI',system-ui,sans-serif;}}
+.grid{{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px 20px;}}
+.cell{{background:#161b22;border-radius:8px;overflow:hidden;border:1px solid #30363d;
+       box-shadow:0 1px 3px rgba(0,0,0,0.3);transition:box-shadow 0.25s ease,transform 0.25s ease;}}
+.cell:hover{{box-shadow:0 4px 12px rgba(0,0,0,0.4);transform:translateY(-1px);}}
+.chart-caption{{font-size:11px;color:#8b949e;padding:6px 10px 8px;border-top:1px solid #21262d;background:rgba(22,27,34,0.5);}}
+@media (max-width:900px){{.grid{{grid-template-columns:1fr;}}}}
 </style></head>
 <body>
-<div style="text-align:center;padding:10px 0 4px;color:#c9d1d9;font-size:15px;font-weight:600;">
-  📡 P4 当前快照 — 开发者活动 &amp; TVL
+<div style="text-align:center;padding:14px 0 4px;">
+  <div style="color:#e6edf3;font-size:16px;font-weight:700;letter-spacing:-0.3px;">📡 P4 当前快照 — 开发者活动 &amp; TVL</div>
+  <div style="color:#6e7681;font-size:11px;margin-top:3px;">数据来源：GitHub API + DeFiLlama + CoinGecko｜每日 08:00 UTC 更新</div>
 </div>
 <div class="grid">
-  <div class="cell">{_html(fig1)}<div style="{caption_css}">注：绿色≥100次为高活跃，通常领先TVL 4~8周</div></div>
-  <div class="cell">{_html(fig2)}<div style="{caption_css}">注：数值越大代表该链锁定的资本总量越多</div></div>
+  <div class="cell">{_html(fig1)}<div class="chart-caption">注：绿色≥100次为高活跃，通常领先TVL 4~8周</div></div>
+  <div class="cell">{_html(fig2)}<div class="chart-caption">注：数值越大代表该链锁定的资本总量越多</div></div>
   {scatter_html}
-  <div class="cell">{_html(fig4)}<div style="{caption_css}">注：颜色绿=24h上涨，红=下跌</div></div>
+  <div class="cell">{_html(fig4)}<div class="chart-caption">注：颜色绿=24h上涨，红=下跌</div></div>
 </div>
 </body></html>"""
 
@@ -798,7 +812,7 @@ def build_tab4(cycle_info: dict) -> go.Figure:
     Row 2: 开发者活跃度历史 + TVL 历史（双 Y 轴）
     Row 3: 周期进度指示器
     """
-    from dashboard.btc_cycle import (
+    from src.dashboard.btc_cycle import (
         load_btc_monthly_history, load_dev_monthly_history,
         load_tvl_monthly_history, HALVING_DATES, CYCLE_PHASES,
         get_adjusted_weights, get_phase_date_ranges,
@@ -990,7 +1004,12 @@ def build_tab4(cycle_info: dict) -> go.Figure:
 
 # ── 组装完整 HTML ─────────────────────────────────────────────
 
-REFRESH_JS = """
+from src.config import STATIC_DEPLOY
+
+if STATIC_DEPLOY:
+    REFRESH_JS = ""
+else:
+    REFRESH_JS = """
 async function runRefresh() {
   const btn = document.getElementById('refreshBtn');
   const status = document.getElementById('refreshStatus');
@@ -998,7 +1017,7 @@ async function runRefresh() {
   btn.textContent = '⏳ 采集中...';
   status.textContent = '';
   try {
-    const resp = await fetch('http://127.0.0.1:19527/refresh', {signal: AbortSignal.timeout(120000)});
+    const resp = await fetch('/refresh', {method: 'POST', signal: AbortSignal.timeout(120000)});
     const data = await resp.json();
     if (data.status === 'ok') {
       status.style.color = '#3fb950';
@@ -1010,9 +1029,8 @@ async function runRefresh() {
       btn.disabled = false; btn.textContent = '🔄 立即采集';
     }
   } catch(e) {
-    // 非服务器模式，显示手动命令
     status.style.color = '#e3b341';
-    status.innerHTML = '⚠️ 请在终端运行：<br><code style="font-size:11px;background:#0d1117;padding:3px 6px;border-radius:3px;">cd /Users/dealphalqh/github/claude-monitor-tech && .venv/bin/python schedulers/p4_collect.py && .venv/bin/python dashboard/p4_dashboard.py</code>';
+    status.innerHTML = '⚠️ 请在终端运行：<br><code style="font-size:11px;background:#0d1117;padding:3px 6px;border-radius:3px;">python -m src.schedulers.p4_collect && python -m src.dashboard.p4_dashboard</code>';
     btn.disabled = false; btn.textContent = '🔄 立即采集';
   }
 }
@@ -1107,7 +1125,7 @@ def build_risk_disclaimer_html(cycle_info: dict = None, scores: pd.DataFrame = N
 
     static_body = """
     <!-- ═══════════════ 1. 致命级：小样本问题 ═══════════════ -->
-    <h3 style="color:#f85149;border-left:3px solid #f85149;padding-left:10px;">
+    <h3 class="section-title" style="color:#f85149;border-left-color:#f85149;">
       1. 致命缺陷：N=3 的小样本陷阱
     </h3>
     <div style="color:#c9d1d9;line-height:1.9;margin-bottom:16px;">
@@ -1133,7 +1151,7 @@ def build_risk_disclaimer_html(cycle_info: dict = None, scores: pd.DataFrame = N
         <td>N=3 时 p-value 无意义。任何"规律"都可能是随机巧合</td>
       </tr>
     </table>
-    <div style="background:#21262d;border-radius:6px;padding:12px 16px;margin:12px 0;color:#8b949e;font-size:13px;">
+    <div class="card" style="background:#21262d;margin:12px 0;color:#8b949e;font-size:13px;">
       <strong style="color:#e3b341;">📖 历史教训 — 长期资本管理公司 (LTCM, 1998)：</strong><br>
       两位诺贝尔经济学奖得主（Merton & Scholes）用精密数学模型做债券套利，模型基于
       大量历史数据拟合。但 1998 年俄罗斯债务危机创造了历史上从未出现的极端场景 — 模型认为
@@ -1142,7 +1160,7 @@ def build_risk_disclaimer_html(cycle_info: dict = None, scores: pd.DataFrame = N
     </div>
 
     <!-- ═══════════════ 2. 周期理论的前提假设 ═══════════════ -->
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+    <h3 class="section-title" style="color:#e3b341;border-left-color:#e3b341;">
       2. 周期理论的脆弱前提
     </h3>
     <div style="color:#c9d1d9;line-height:1.9;margin-bottom:8px;">
@@ -1176,7 +1194,7 @@ def build_risk_disclaimer_html(cycle_info: dict = None, scores: pd.DataFrame = N
         <td>2021年5月-50%被认为是"熊市开始"，实际11月创新高</td>
       </tr>
     </table>
-    <div style="background:#21262d;border-radius:6px;padding:12px 16px;margin:12px 0;color:#8b949e;font-size:13px;">
+    <div class="card" style="background:#21262d;margin:12px 0;color:#8b949e;font-size:13px;">
       <strong style="color:#e3b341;">📖 历史教训 — 超级波浪理论 (Elliott Wave)：</strong><br>
       Ralph Nelson Elliott 在 1930 年代提出股市遵循 5+3 浪的固定模式。几十年来无数分析师
       声称能预测市场走向。实证研究（Poser 2003, Batchelor & Ramyar 2006）表明
@@ -1185,7 +1203,7 @@ def build_risk_disclaimer_html(cycle_info: dict = None, scores: pd.DataFrame = N
     </div>
 
     <!-- ═══════════════ 3. 评分模型的陷阱 ═══════════════ -->
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+    <h3 class="section-title" style="color:#e3b341;border-left-color:#e3b341;">
       3. 评分模型的方法论缺陷
     </h3>
     <table>
@@ -1228,7 +1246,7 @@ def build_risk_disclaimer_html(cycle_info: dict = None, scores: pd.DataFrame = N
     </table>
 
     <!-- ═══════════════ 4. 数据源的盲区 ═══════════════ -->
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+    <h3 class="section-title" style="color:#e3b341;border-left-color:#e3b341;">
       4. 数据源的盲区与偏差
     </h3>
     <table>
@@ -1269,7 +1287,7 @@ def build_risk_disclaimer_html(cycle_info: dict = None, scores: pd.DataFrame = N
     </table>
 
     <!-- ═══════════════ 5. 认知偏差警示 ═══════════════ -->
-    <h3 style="color:#bc8cff;border-left:3px solid #bc8cff;padding-left:10px;">
+    <h3 class="section-title" style="color:#bc8cff;border-left-color:#bc8cff;">
       5. 你正在面对的认知偏差
     </h3>
     <div style="color:#c9d1d9;line-height:1.9;margin-bottom:8px;">
@@ -1316,7 +1334,7 @@ def build_risk_disclaimer_html(cycle_info: dict = None, scores: pd.DataFrame = N
     </table>
 
     <!-- ═══════════════ 6. 历史上聪明人的错误 ═══════════════ -->
-    <h3 style="color:#bc8cff;border-left:3px solid #bc8cff;padding-left:10px;">
+    <h3 class="section-title" style="color:#bc8cff;border-left-color:#bc8cff;">
       6. 历史上最聪明的人在类似问题上犯过的错误
     </h3>
 
@@ -1367,7 +1385,7 @@ def build_risk_disclaimer_html(cycle_info: dict = None, scores: pd.DataFrame = N
     </div>
 
     <!-- ═══════════════ 7. 面板承诺 ═══════════════ -->
-    <h3 style="color:#3fb950;border-left:3px solid #3fb950;padding-left:10px;">
+    <h3 class="section-title" style="color:#3fb950;border-left-color:#3fb950;">
       7. 本面板能做什么 / 不能做什么
     </h3>
     <table>
@@ -1397,7 +1415,7 @@ def build_risk_disclaimer_html(cycle_info: dict = None, scores: pd.DataFrame = N
       </tr>
     </table>
 
-    <div style="background:#0d2818;border:1px solid #3fb950;border-radius:8px;padding:16px 20px;margin-top:20px;">
+    <div class="card" style="background:#0d2818;border-color:#3fb950;margin-top:20px;">
       <strong style="color:#3fb950;font-size:14px;">最终建议</strong>
       <div style="color:#c9d1d9;line-height:1.9;margin-top:8px;">
         1. <strong>永远不要基于单一信号做决策</strong> — 本面板是众多参考之一，不是唯一依据<br>
@@ -1415,7 +1433,7 @@ def build_api_doc_html() -> str:
     """生成数据接口文档页面 HTML"""
     return """
     <h2 style="color:#58a6ff;">🔌 数据接口（API）</h2>
-    <div style="background:#0d1b2a;border:1px solid #58a6ff;border-radius:8px;padding:16px 20px;margin-bottom:20px;line-height:1.8;">
+    <div class="card" style="background:#0d1b2a;border-color:#58a6ff;margin-bottom:20px;line-height:1.8;">
       <strong style="color:#58a6ff;">设计目标</strong><br>
       <span style="color:#c9d1d9;">
         提供结构化 JSON 接口，使 AI Agent 能自动采集本面板的全量信号数据。<br>
@@ -1425,7 +1443,7 @@ def build_api_doc_html() -> str:
     </div>
 
     <!-- ═══════════════ 接口总览 ═══════════════ -->
-    <h3 style="color:#3fb950;border-left:3px solid #3fb950;padding-left:10px;">接口总览</h3>
+    <h3 class="section-title" style="color:#3fb950;border-left-color:#3fb950;">接口总览</h3>
     <table>
       <tr><th>端点</th><th>方法</th><th>说明</th><th>用途</th></tr>
       <tr>
@@ -1436,14 +1454,14 @@ def build_api_doc_html() -> str:
       </tr>
       <tr>
         <td><code style="color:#79c0ff;">/refresh</code></td>
-        <td>GET</td>
+        <td>POST</td>
         <td>触发数据采集 + Dashboard 重新生成</td>
         <td>Agent 调度刷新</td>
       </tr>
     </table>
 
     <!-- ═══════════════ 数据 Schema ═══════════════ -->
-    <h3 style="color:#3fb950;border-left:3px solid #3fb950;padding-left:10px;">
+    <h3 class="section-title" style="color:#3fb950;border-left-color:#3fb950;">
       /api/signals 返回结构
     </h3>
     <div style="color:#8b949e;font-size:12px;margin-bottom:8px;">
@@ -1524,11 +1542,13 @@ def build_api_doc_html() -> str:
     </table>
 
     <!-- ═══════════════ 实时测试 ═══════════════ -->
-    <h3 style="color:#3fb950;border-left:3px solid #3fb950;padding-left:10px;">实时测试</h3>
+    <h3 class="section-title" style="color:#3fb950;border-left-color:#3fb950;">实时测试</h3>
     <div style="margin-bottom:12px;">
       <button onclick="testApi()" id="apiTestBtn"
-        style="background:#238636;color:#fff;border:none;padding:8px 18px;border-radius:6px;
-               cursor:pointer;font-size:13px;font-weight:600;">
+        style="background:#58a6ff;color:#fff;border:none;padding:8px 18px;border-radius:6px;
+               cursor:pointer;font-size:13px;font-weight:600;transition:background 0.15s,box-shadow 0.15s;"
+        onmouseover="this.style.background='#79c0ff';this.style.boxShadow='0 0 0 3px rgba(88,166,255,0.3)'"
+        onmouseout="this.style.background='#58a6ff';this.style.boxShadow='none'">
         🔍 调用 /api/signals
       </button>
       <span id="apiTestStatus" style="margin-left:12px;font-size:12px;color:#8b949e;"></span>
@@ -1564,7 +1584,7 @@ def build_api_doc_html() -> str:
     </script>
 
     <!-- ═══════════════ Agent 提示词建议 ═══════════════ -->
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+    <h3 class="section-title" style="color:#e3b341;border-left-color:#e3b341;">
       Agent 综合决策：提示词建议
     </h3>
     <div style="color:#c9d1d9;line-height:1.8;margin-bottom:12px;">
@@ -1644,7 +1664,7 @@ def build_api_doc_html() -> str:
     </div>
 
     <!-- ═══════════════ 多面板架构蓝图 ═══════════════ -->
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">
+    <h3 class="section-title" style="color:#e3b341;border-left-color:#e3b341;">
       多面板架构蓝图
     </h3>
     <table>
@@ -1693,8 +1713,12 @@ def build_dashboard():
     last, nxt = get_schedule_str()
     cycle_info = data.get("cycle_info")
 
-    fig1 = build_tab1(data["gh_snap"], data["tvl_snap"],
-                      data["pro_hist"][data["pro_hist"]["ts"] == data["pro_hist"]["ts"].max()])
+    pro_hist = data["pro_hist"]
+    if not pro_hist.empty:
+        pro_snap = pro_hist[pro_hist["ts"] == pro_hist["ts"].max()]
+    else:
+        pro_snap = pd.DataFrame()
+    fig1 = build_tab1(data["gh_snap"], data["tvl_snap"], pro_snap)
     fig2 = build_tab2(data["gh_hist"], data["tvl_hist"])
     fig3 = build_tab3(data["scores"],  data["report"])
 
@@ -1856,8 +1880,8 @@ def build_dashboard():
   </div>'''
 
     # ── Tab 6: 数据校验 ──
-    from dashboard.data_verify import run_verification, format_verify_html
-    from dashboard.btc_cycle import BTC_MONTHLY_HISTORY
+    from src.dashboard.data_verify import run_verification, format_verify_html
+    from src.dashboard.btc_cycle import BTC_MONTHLY_HISTORY
 
     # 准备校验所需的系统数据
     verify_system_data = {
@@ -1878,7 +1902,7 @@ def build_dashboard():
     verify_html = format_verify_html(verify_results)
 
     # ── 变化追踪 ──
-    from dashboard.change_tracker import compute_changes, format_changes_html, save_snapshot
+    from src.dashboard.change_tracker import compute_changes, format_changes_html, save_snapshot
     print("  [变化追踪] 对比上次快照...")
     change_result = compute_changes(data["scores"], cycle_info)
     change_banner_html = format_changes_html(change_result)
@@ -1886,7 +1910,7 @@ def build_dashboard():
     save_snapshot(data["scores"], cycle_info)
 
     # ── Tab 7: 信号评价 ──
-    from dashboard.signal_evaluation import evaluate_signals, format_signal_eval_html
+    from src.dashboard.signal_evaluation import evaluate_signals, format_signal_eval_html
     print("  [Tab7] 执行信号质量评估...")
     signal_eval_result = evaluate_signals(data["scores"], cycle_info)
     signal_eval_html = format_signal_eval_html(signal_eval_result)
@@ -1914,49 +1938,139 @@ def build_dashboard():
 <meta charset="UTF-8">
 <title>P4 监控面板 — Crypto 先导信号</title>
 <style>
-  body   {{ margin:0; background:#0d1117; color:#c9d1d9; font-family:'Segoe UI',sans-serif; }}
-  .header {{ background:#161b22; padding:14px 24px; border-bottom:1px solid #30363d; display:flex; justify-content:space-between; align-items:center; gap:16px; }}
-  .header h1 {{ margin:0; font-size:18px; color:#58a6ff; flex-shrink:0; }}
-  .schedule {{ font-size:12px; color:#8b949e; text-align:right; flex:1; }}
+  /* ── 设计令牌 ── */
+  :root {{
+    --bg-canvas: #0d1117;  --bg-surface: #161b22;
+    --bg-overlay: #1c2128; --bg-inset: #21262d;
+    --border-default: #30363d; --border-muted: #21262d;
+    --text-primary: #e6edf3; --text-secondary: #c9d1d9;
+    --text-muted: #8b949e;   --text-faint: #6e7681;
+    --color-accent: #58a6ff; --color-success: #3fb950;
+    --color-warning: #d29922; --color-danger: #f85149;
+    --color-purple: #bc8cff; --color-gold: #e3b341;
+    --radius-sm: 6px; --radius-md: 8px; --radius-lg: 12px;
+    --shadow-card: 0 1px 3px rgba(0,0,0,0.3);
+    --shadow-elevated: 0 4px 12px rgba(0,0,0,0.4);
+    --transition-fast: 0.15s ease; --transition-normal: 0.25s ease;
+  }}
+
+  /* ── 基础 ── */
+  body   {{ margin:0; background:var(--bg-canvas); color:var(--text-secondary); font-family:'Segoe UI',system-ui,sans-serif; }}
+
+  /* ── Header ── */
+  .header {{ background:var(--bg-surface); padding:16px 24px; border-bottom:1px solid var(--border-default);
+             display:flex; justify-content:space-between; align-items:center; gap:16px; }}
+  .header h1 {{ margin:0; font-size:20px; font-weight:700; color:var(--color-accent); flex-shrink:0; letter-spacing:-0.3px; }}
+  .schedule {{ font-size:13px; color:var(--text-muted); text-align:right; flex:1; line-height:1.5; }}
   .refresh-area {{ display:flex; flex-direction:column; align-items:flex-end; gap:4px; }}
-  #refreshBtn {{ background:#238636; color:#fff; border:none; padding:7px 16px; border-radius:6px;
-                 cursor:pointer; font-size:13px; font-weight:600; white-space:nowrap; }}
-  #refreshBtn:hover:not(:disabled) {{ background:#2ea043; }}
+  #refreshBtn {{ background:var(--color-accent); color:#fff; border:none; padding:7px 16px; border-radius:var(--radius-sm);
+                 cursor:pointer; font-size:13px; font-weight:600; white-space:nowrap;
+                 transition:background var(--transition-fast), box-shadow var(--transition-fast); }}
+  #refreshBtn:hover:not(:disabled) {{ background:#79c0ff; box-shadow:0 0 0 3px rgba(88,166,255,0.3); }}
   #refreshBtn:disabled {{ opacity:0.6; cursor:default; }}
-  #refreshStatus {{ font-size:11px; color:#8b949e; max-width:400px; text-align:right; line-height:1.4; }}
-  .tabs    {{ display:flex; background:#161b22; border-bottom:1px solid #30363d; padding:0 24px; }}
-  .tab     {{ padding:12px 18px; cursor:pointer; color:#8b949e; border-bottom:2px solid transparent; font-size:13px; white-space:nowrap; flex-shrink:0; }}
-  .tab.active {{ color:#58a6ff; border-bottom-color:#58a6ff; }}
+  #refreshStatus {{ font-size:11px; color:var(--text-muted); max-width:400px; text-align:right; line-height:1.4; }}
+
+  /* ── Tab 导航 ── */
+  .tabs    {{ display:flex; background:var(--bg-surface); border-bottom:1px solid var(--border-default); padding:0 24px; }}
+  .tab     {{ padding:12px 18px; cursor:pointer; color:var(--text-muted); border-bottom:2px solid transparent;
+              font-size:13px; white-space:nowrap; flex-shrink:0;
+              transition:color var(--transition-fast), background var(--transition-fast); }}
+  .tab:hover {{ color:var(--text-secondary); background:rgba(88,166,255,0.04); }}
+  .tab.active {{ color:var(--color-accent); border-bottom-color:var(--color-accent); }}
   .sys-dropdown {{ position:relative; display:inline-block; flex-shrink:0; }}
   .sys-dropdown .tab {{ display:inline-block; }}
-  .sys-menu {{ display:none; position:absolute; right:0; top:100%; background:#161b22; border:1px solid #30363d;
-               border-radius:0 0 6px 6px; min-width:160px; z-index:100; box-shadow:0 4px 12px rgba(0,0,0,0.4); }}
-  .sys-menu.show {{ display:block; }}
-  .sys-menu-item {{ padding:10px 16px; color:#8b949e; cursor:pointer; font-size:13px; white-space:nowrap; border-bottom:1px solid #21262d; }}
-  .sys-menu-item:hover {{ background:#21262d; color:#c9d1d9; }}
+  .sys-menu {{ position:absolute; right:0; top:100%; background:var(--bg-surface); border:1px solid var(--border-default);
+               border-radius:0 0 var(--radius-sm) var(--radius-sm); min-width:160px; z-index:100;
+               box-shadow:var(--shadow-elevated);
+               opacity:0; transform:translateY(-4px); pointer-events:none;
+               transition:opacity var(--transition-normal), transform var(--transition-normal); }}
+  .sys-menu.show {{ opacity:1; transform:translateY(0); pointer-events:auto; }}
+  .sys-menu-item {{ padding:10px 16px; color:var(--text-muted); cursor:pointer; font-size:13px;
+                    white-space:nowrap; border-bottom:1px solid var(--border-muted);
+                    transition:background var(--transition-fast), color var(--transition-fast); }}
+  .sys-menu-item:hover {{ background:var(--bg-inset); color:var(--text-secondary); }}
   .sys-menu-item:last-child {{ border-bottom:none; }}
-  .sys-menu-item.active {{ color:#58a6ff; }}
+  .sys-menu-item.active {{ color:var(--color-accent); }}
+
+  /* ── 内容区 ── */
   .content {{ padding:16px; }}
   .panel   {{ display:none; }}
-  .panel.active {{ display:block; }}
+  .panel.active {{ display:block; animation:fadeIn 0.25s ease; }}
+  @keyframes fadeIn {{ from {{ opacity:0; transform:translateY(4px); }} to {{ opacity:1; transform:translateY(0); }} }}
   .chart-iframe {{ width:100%; height:1130px; border:none; display:block; }}
-  .report  {{ background:#161b22; border:1px solid #30363d; border-radius:8px; padding:24px 32px; margin-top:16px;
-              line-height:1.7; font-size:14px; max-width:960px; }}
-  .report h2 {{ color:#58a6ff; margin:20px 0 10px; }}
+
+  /* ── Report 排版 ── */
+  .report  {{ background:var(--bg-surface); border:1px solid var(--border-default); border-radius:var(--radius-md);
+              padding:24px 32px; margin:16px auto 0; line-height:1.8; font-size:14px; max-width:960px; }}
+  .report h2 {{ color:var(--color-accent); margin:20px 0 10px; padding-bottom:8px; border-bottom:1px solid var(--border-muted); }}
   .report h2:first-child {{ margin-top:0; }}
-  .report h3 {{ color:#e3b341; border-left:3px solid #e3b341; padding-left:10px; margin:16px 0 8px; }}
-  .report h4 {{ color:#3fb950; margin:12px 0 6px; }}
+  .report h3 {{ color:var(--color-gold); border-left:3px solid var(--color-gold); padding-left:12px; margin:16px 0 8px; font-size:15px; }}
+  .report h4 {{ color:var(--color-success); margin:12px 0 6px; }}
   .report h5 {{ color:#79c0ff; margin:10px 0 6px; }}
   .report p  {{ margin:6px 0; }}
   .report ul {{ padding-left:20px; margin:4px 0 8px; }}
   .report li {{ margin:2px 0; }}
-  .report hr {{ border:none; border-top:1px solid #30363d; margin:16px 0; }}
-  .report code {{ background:#0d1117; padding:2px 5px; border-radius:3px; color:#79c0ff; font-size:13px; }}
+  .report hr {{ border:none; border-top:1px solid var(--border-default); margin:16px 0; }}
+  .report code {{ background:var(--bg-canvas); padding:2px 6px; border-radius:3px; color:#79c0ff; font-size:13px;
+                  border:1px solid var(--border-muted); }}
   .report strong {{ color:#f0f6fc; }}
+
+  /* ── 表格 ── */
   table  {{ border-collapse:collapse; width:100%; margin:12px 0; }}
-  th,td  {{ padding:8px 12px; text-align:left; border:1px solid #30363d; font-size:13px; }}
-  th     {{ background:#21262d; color:#58a6ff; }}
-  tr:hover {{ background:#21262d; }}
+  th,td  {{ padding:10px 14px; text-align:left; border:1px solid var(--border-default); font-size:13px;
+            transition:background var(--transition-fast); }}
+  th     {{ background:var(--bg-inset); color:var(--color-accent); }}
+  tr:nth-child(even) {{ background:var(--bg-overlay); }}
+  tr:hover {{ background:var(--bg-inset); }}
+  table {{ display:block; overflow-x:auto; }}
+  thead, tbody, tr {{ display:table; width:100%; table-layout:fixed; }}
+
+  /* ── 公共组件 ── */
+  .card {{ background:var(--bg-surface); border:1px solid var(--border-default); border-radius:var(--radius-md);
+           padding:16px 20px; box-shadow:var(--shadow-card);
+           transition:box-shadow var(--transition-normal), transform var(--transition-normal); }}
+  .card:hover {{ box-shadow:var(--shadow-elevated); transform:translateY(-1px); }}
+  .metric-card {{ background:var(--bg-surface); border:1px solid var(--border-default); border-radius:var(--radius-lg);
+                  padding:20px 28px; text-align:center; min-width:180px;
+                  transition:box-shadow var(--transition-normal), transform var(--transition-normal); }}
+  .metric-card:hover {{ box-shadow:var(--shadow-elevated); transform:translateY(-2px); }}
+  .metric-value {{ font-size:42px; font-weight:700; }}
+  .metric-label {{ color:var(--text-muted); font-size:13px; margin-top:4px; }}
+  .metric-sub {{ color:var(--text-faint); font-size:11px; }}
+  .progress-bar {{ background:var(--bg-inset); border-radius:4px; height:18px; position:relative; }}
+  .progress-fill {{ height:100%; border-radius:4px; transition:width 0.5s ease; }}
+  .banner {{ background:var(--bg-surface); border:1px solid var(--border-default); border-radius:var(--radius-sm);
+             padding:10px 16px; margin-bottom:12px; font-size:13px; color:var(--text-secondary);
+             display:flex; align-items:center; flex-wrap:wrap; gap:6px; }}
+  .section-title {{ color:var(--color-gold); border-left:3px solid var(--color-gold); padding-left:12px;
+                    margin:16px 0 8px; font-size:15px; font-weight:600; }}
+  .chart-caption {{ font-size:11px; color:var(--text-muted); padding:6px 10px 8px;
+                    border-top:1px solid var(--border-muted); background:rgba(22,27,34,0.5); }}
+  .divider {{ height:1px; margin:16px 0; background:linear-gradient(90deg, transparent, var(--border-default), transparent); }}
+  .table-primary th {{ background:#1a2332; font-size:14px; }}
+  .table-secondary {{ font-size:12px; opacity:0.9; }}
+  .toc-link {{ display:inline-block; padding:4px 10px; margin:2px; border-radius:var(--radius-sm);
+               background:var(--bg-overlay); color:var(--text-muted); text-decoration:none; font-size:12px;
+               transition:background var(--transition-fast), color var(--transition-fast); }}
+  .toc-link:hover {{ background:var(--bg-inset); color:var(--color-accent); }}
+
+  /* ── 响应式 ── */
+  @media (max-width:900px) {{
+    .header {{ flex-wrap:wrap; padding:12px 16px; }}
+    .header h1 {{ font-size:17px; }}
+    .schedule {{ text-align:left; flex:unset; width:100%; }}
+    .report {{ padding:16px 18px; font-size:13px; }}
+    .chart-iframe {{ height:900px; }}
+  }}
+  @media (max-width:600px) {{
+    .tabs {{ overflow-x:auto; }}
+    .tab {{ padding:10px 12px; font-size:12px; }}
+    .chart-iframe {{ height:600px; }}
+    .report {{ padding:12px 14px; font-size:13px; }}
+    .header h1 {{ font-size:16px; }}
+    .metric-card {{ min-width:140px; padding:14px 16px; }}
+    .metric-value {{ font-size:32px; }}
+  }}
 </style>
 </head>
 <body>
@@ -1964,10 +2078,10 @@ def build_dashboard():
   <h1>📡 P4 Crypto 先导信号监控面板{cycle_badge}</h1>
   <div class="schedule">
     <div>📅 本次更新：{last}</div>
-    <div>⏰ 下次更新：{nxt}（每周一 08:00 自动采集）</div>
+    <div>⏰ 下次更新：{nxt}（每日 08:00 UTC 自动采集）</div>
   </div>
   <div class="refresh-area">
-    <button id="refreshBtn" onclick="runRefresh()">🔄 立即采集</button>
+    {'<div style="color:#3fb950;font-size:12px;">每日自动更新</div>' if STATIC_DEPLOY else '<button id="refreshBtn" onclick="runRefresh()">🔄 立即采集</button>'}
     <div id="refreshStatus"></div>
   </div>
 </div>
@@ -1996,6 +2110,7 @@ def build_dashboard():
   </div>
   <div class="panel"        id="panel2">
     <iframe class="chart-iframe" src="p4_tab3.html?v={_ver}" loading="lazy"></iframe>
+    <div class="divider"></div>
     <div class="report" style="margin-top:0;border-top:none;border-radius:0 0 8px 8px;">{report_html}</div>
   </div>
   {tab4_panel}
@@ -2069,4 +2184,5 @@ document.addEventListener('click', function() {{ closeSysMenu(); }});
 
 if __name__ == "__main__":
     out = build_dashboard()
-    subprocess.run(["open", str(out)])
+    import webbrowser
+    webbrowser.open(str(out))

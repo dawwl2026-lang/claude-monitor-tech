@@ -1,0 +1,78 @@
+name: Daily Data Collection & Deploy
+
+on:
+  schedule:
+    - cron: '0 8 * * *'     # 每天 08:00 UTC
+  workflow_dispatch:          # 支持手动触发
+
+jobs:
+  collect-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install .
+
+      - name: Restore SQLite databases
+        uses: actions/cache/restore@v4
+        with:
+          path: data/
+          key: sqlite-data-${{ github.run_number }}
+          restore-keys: sqlite-data-
+
+      - name: Collect data
+        run: python -m src.schedulers.p4_collect
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_API_TOKEN }}
+
+      - name: Generate dashboard
+        run: python -m src.dashboard.p4_dashboard
+        env:
+          STATIC_DEPLOY: "1"
+
+      - name: Generate signals JSON
+        run: python scripts/generate_signals_json.py
+        env:
+          STATIC_DEPLOY: "1"
+
+      - name: Save SQLite databases
+        uses: actions/cache/save@v4
+        with:
+          path: data/
+          key: sqlite-data-${{ github.run_number }}
+
+      - name: Backup databases to branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # 保存当前工作区
+          cp -r data/ /tmp/data-backup/ 2>/dev/null || true
+          cp -r dist/ /tmp/dist-backup/ 2>/dev/null || true
+          # 切换到 data-store 分支
+          git fetch origin data-store 2>/dev/null || true
+          git checkout data-store 2>/dev/null || git checkout --orphan data-store
+          # 清理并复制数据
+          git rm -rf . 2>/dev/null || true
+          cp /tmp/data-backup/*.db . 2>/dev/null || true
+          git add *.db 2>/dev/null || true
+          git commit -m "data: daily snapshot $(date -u +%Y-%m-%d)" || true
+          git push origin data-store || true
+          # 切回 main
+          git checkout main
+          # 恢复工作区
+          cp -r /tmp/data-backup/* data/ 2>/dev/null || true
+          cp -r /tmp/dist-backup/* dist/ 2>/dev/null || true
+
+      - name: Deploy to Netlify
+        uses: nwtgck/actions-netlify@v3
+        with:
+          publish-dir: './dist'
+          production-deploy: true
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}

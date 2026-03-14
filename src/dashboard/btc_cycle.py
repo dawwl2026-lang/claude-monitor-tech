@@ -315,17 +315,14 @@ BTC_MONTHLY_HISTORY = [
     ("2024-08-01", 64623), ("2024-09-01", 59073), ("2024-10-01", 63329),
     ("2024-11-01", 69400), ("2024-12-01", 96405),
     ("2025-01-01", 93429), ("2025-02-01", 101352), ("2025-03-01", 84356),
-    ("2025-04-01", 88200), ("2025-05-01", 96500), ("2025-06-01", 103800),
-    ("2025-07-01", 109500), ("2025-08-01", 105200), ("2025-09-01", 91800),
-    ("2025-10-01", 80500), ("2025-11-01", 72300), ("2025-12-01", 65800),
-    ("2026-01-01", 62100), ("2026-02-01", 57500), ("2026-03-01", 59800),
 ]
 
 
 def _load_btc_raw() -> pd.DataFrame:
-    """加载硬编码的 BTC 月度历史数据（原始未校准）"""
+    """加载硬编码的 BTC 月度历史数据（原始未校准），过滤掉未来日期"""
     df = pd.DataFrame(BTC_MONTHLY_HISTORY, columns=["ts", "price_usd"])
     df["ts"] = pd.to_datetime(df["ts"])
+    df = df[df["ts"] <= pd.Timestamp.now()]  # data is UTC-semantic, tz-naive
     return df
 
 
@@ -426,7 +423,7 @@ def calibrate_tvl_with_defillama() -> tuple:
     from collections import defaultdict
     monthly_values = defaultdict(list)
     for point in api_data:
-        dt = datetime.utcfromtimestamp(point["date"])
+        dt = datetime.fromtimestamp(point["date"], tz=timezone.utc)
         month_key = pd.Timestamp(dt.year, dt.month, 1)
         monthly_values[month_key].append(point["tvl"])
 
@@ -977,10 +974,6 @@ CRYPTO_DEV_MONTHLY_HISTORY = [
     ("2024-08-01", 23200), ("2024-09-01", 23500), ("2024-10-01", 24000),
     ("2024-11-01", 24500), ("2024-12-01", 25000),
     ("2025-01-01", 25200), ("2025-02-01", 25500), ("2025-03-01", 24800),
-    ("2025-04-01", 25300), ("2025-05-01", 25800), ("2025-06-01", 26200),
-    ("2025-07-01", 26500), ("2025-08-01", 26000), ("2025-09-01", 25200),
-    ("2025-10-01", 24300), ("2025-11-01", 23500), ("2025-12-01", 22800),
-    ("2026-01-01", 22200), ("2026-02-01", 21800), ("2026-03-01", 21500),
 ]
 
 
@@ -1020,17 +1013,14 @@ DEFI_TVL_MONTHLY_HISTORY = [
     ("2024-08-01", 50.0), ("2024-09-01", 48.0), ("2024-10-01", 50.0),
     ("2024-11-01", 55.0), ("2024-12-01", 75.0),
     ("2025-01-01", 80.0), ("2025-02-01", 88.0), ("2025-03-01", 85.0),
-    ("2025-04-01", 92.0), ("2025-05-01", 100.0), ("2025-06-01", 108.0),
-    ("2025-07-01", 112.0), ("2025-08-01", 105.0), ("2025-09-01", 88.0),
-    ("2025-10-01", 75.0), ("2025-11-01", 65.0), ("2025-12-01", 58.0),
-    ("2026-01-01", 52.0), ("2026-02-01", 48.0), ("2026-03-01", 50.0),
 ]
 
 
 def _load_dev_raw() -> pd.DataFrame:
-    """加载硬编码的开发者月度历史数据（原始未校准）"""
+    """加载硬编码的开发者月度历史数据（原始未校准），过滤掉未来日期"""
     df = pd.DataFrame(CRYPTO_DEV_MONTHLY_HISTORY, columns=["ts", "monthly_active_devs"])
     df["ts"] = pd.to_datetime(df["ts"])
+    df = df[df["ts"] <= pd.Timestamp.now()]  # data is UTC-semantic, tz-naive
     return df
 
 
@@ -1054,9 +1044,9 @@ def calibrate_dev_with_electric_capital() -> tuple:
 
     df = _load_dev_raw()
     calibration_log = []
-    root = Path(__file__).parent.parent
-    cache_path = root / "data" / "eco_mads.parquet"
-    eco_cache_path = root / "data" / "ecosystems.parquet"
+    from src.config import DATA_DIR
+    cache_path = DATA_DIR / "eco_mads.parquet"
+    eco_cache_path = DATA_DIR / "ecosystems.parquet"
 
     # ── Step 1: 获取 manifest，确定最新版本 ──
     try:
@@ -1087,7 +1077,7 @@ def calibrate_dev_with_electric_capital() -> tuple:
         return df, calibration_log
 
     # ── Step 2: 检查本地缓存是否已有最新版本 ──
-    version_marker = root / "data" / ".ec_dev_version"
+    version_marker = DATA_DIR / ".ec_dev_version"
     need_download = True
     if cache_path.exists() and version_marker.exists():
         try:
@@ -1216,9 +1206,10 @@ def load_dev_monthly_history() -> pd.DataFrame:
 
 
 def _load_tvl_raw() -> pd.DataFrame:
-    """加载硬编码的 TVL 月度历史数据（原始未校准）"""
+    """加载硬编码的 TVL 月度历史数据（原始未校准），过滤掉未来日期"""
     df = pd.DataFrame(DEFI_TVL_MONTHLY_HISTORY, columns=["ts", "tvl_billion"])
     df["ts"] = pd.to_datetime(df["ts"])
+    df = df[df["ts"] <= pd.Timestamp.now()]  # data is UTC-semantic, tz-naive
     return df
 
 

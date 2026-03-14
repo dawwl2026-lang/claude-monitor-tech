@@ -1,7 +1,23 @@
+# Python
 .venv/
 __pycache__/
 *.pyc
+*.egg-info/
+
+# 环境配置
 .env
-logs/*.log
+
+# 数据 & 日志
 data/
+logs/*.log
+
+# 构建产物
+dist/
+
+# IDE
+.idea/
+.vscode/
 .claude/
+
+# OS
+.DS_Store

@@ -8,9 +8,8 @@ import requests
 import sqlite3
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 
-DB_PATH = Path(__file__).parent.parent / "data" / "p4_tvl.db"
+from src.config import DB_TVL as DB_PATH, DEFILLAMA_BASE as BASE_URL
 
 # 重点追踪的链（DeFiLlama chain name）
 TARGET_CHAINS = [
@@ -23,37 +22,33 @@ CHAIN_ALIAS = {
     "OP Mainnet": "Optimism",
 }
 
-BASE_URL = "https://api.llama.fi"
-
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS chain_tvl (
-            id        INTEGER PRIMARY KEY AUTOINCREMENT,
-            ts        TEXT NOT NULL,
-            chain     TEXT NOT NULL,
-            tvl_usd   REAL,
-            change_1d REAL,
-            change_7d REAL,
-            UNIQUE(ts, chain)
-        )
-    """)
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS protocol_tvl (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            ts          TEXT NOT NULL,
-            protocol    TEXT NOT NULL,
-            chain       TEXT,
-            tvl_usd     REAL,
-            change_1d   REAL,
-            change_7d   REAL,
-            category    TEXT,
-            UNIQUE(ts, protocol)
-        )
-    """)
-    conn.commit()
-    conn.close()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS chain_tvl (
+                id        INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts        TEXT NOT NULL,
+                chain     TEXT NOT NULL,
+                tvl_usd   REAL,
+                change_1d REAL,
+                change_7d REAL,
+                UNIQUE(ts, chain)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS protocol_tvl (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts          TEXT NOT NULL,
+                protocol    TEXT NOT NULL,
+                chain       TEXT,
+                tvl_usd     REAL,
+                change_1d   REAL,
+                change_7d   REAL,
+                category    TEXT,
+                UNIQUE(ts, protocol)
+            )
+        """)
 
 
 def fetch_chain_tvl_with_changes(chain_name: str) -> dict:
@@ -115,7 +110,6 @@ def fetch_top_protocols(n=30) -> list[dict]:
 def collect():
     init_db()
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
-    conn = sqlite3.connect(DB_PATH)
 
     # --- 链级别 TVL（含真实 1d/7d 变化率）---
     print("  采集链 TVL（含历史变化率）...")
@@ -133,13 +127,15 @@ def collect():
             "change_7d": round(data["change_7d"], 4) if data.get("change_7d") is not None else None,
         }
         chain_results.append(row)
-        conn.execute("""
-            INSERT OR IGNORE INTO chain_tvl (ts, chain, tvl_usd, change_1d, change_7d)
-            VALUES (:ts, :chain, :tvl_usd, :change_1d, :change_7d)
-        """, row)
         time.sleep(0.3)  # 每链间隔，避免触发限流
 
-    conn.commit()
+    with sqlite3.connect(DB_PATH) as conn:
+        for row in chain_results:
+            conn.execute("""
+                INSERT OR IGNORE INTO chain_tvl (ts, chain, tvl_usd, change_1d, change_7d)
+                VALUES (:ts, :chain, :tvl_usd, :change_1d, :change_7d)
+            """, row)
+        conn.commit()
     print(f"  链 TVL 采集完成: {len(chain_results)} 条")
 
     # --- 协议级别 TVL ---
@@ -147,49 +143,46 @@ def collect():
     time.sleep(1)
     protocols = fetch_top_protocols(30)
 
-    for p in protocols:
-        row = {
-            "ts": ts,
-            "protocol": p.get("name", ""),
-            "chain": p.get("chain", ""),
-            "tvl_usd": p.get("tvl"),
-            "change_1d": p.get("change_1d"),
-            "change_7d": p.get("change_7d"),
-            "category": p.get("category", ""),
-        }
-        conn.execute("""
-            INSERT OR IGNORE INTO protocol_tvl
-            (ts, protocol, chain, tvl_usd, change_1d, change_7d, category)
-            VALUES (:ts, :protocol, :chain, :tvl_usd, :change_1d, :change_7d, :category)
-        """, row)
+    with sqlite3.connect(DB_PATH) as conn:
+        for p in protocols:
+            row = {
+                "ts": ts,
+                "protocol": p.get("name", ""),
+                "chain": p.get("chain", ""),
+                "tvl_usd": p.get("tvl"),
+                "change_1d": p.get("change_1d"),
+                "change_7d": p.get("change_7d"),
+                "category": p.get("category", ""),
+            }
+            conn.execute("""
+                INSERT OR IGNORE INTO protocol_tvl
+                (ts, protocol, chain, tvl_usd, change_1d, change_7d, category)
+                VALUES (:ts, :protocol, :chain, :tvl_usd, :change_1d, :change_7d, :category)
+            """, row)
 
-    conn.commit()
-    conn.close()
     print(f"  协议 TVL 采集完成: {len(protocols)} 条，时间戳: {ts}")
     return chain_results
 
 
 def latest_chain_summary() -> list[dict]:
-    conn = sqlite3.connect(DB_PATH)
-    rows = conn.execute("""
-        SELECT chain, tvl_usd, change_1d, change_7d, ts
-        FROM chain_tvl
-        WHERE ts = (SELECT MAX(ts) FROM chain_tvl)
-        ORDER BY tvl_usd DESC
-    """).fetchall()
-    conn.close()
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute("""
+            SELECT chain, tvl_usd, change_1d, change_7d, ts
+            FROM chain_tvl
+            WHERE ts = (SELECT MAX(ts) FROM chain_tvl)
+            ORDER BY tvl_usd DESC
+        """).fetchall()
     return [dict(zip(["chain","tvl_usd","change_1d","change_7d","ts"], r)) for r in rows]
 
 
 def latest_protocol_summary() -> list[dict]:
-    conn = sqlite3.connect(DB_PATH)
-    rows = conn.execute("""
-        SELECT protocol, chain, tvl_usd, change_1d, change_7d, category, ts
-        FROM protocol_tvl
-        WHERE ts = (SELECT MAX(ts) FROM protocol_tvl)
-        ORDER BY tvl_usd DESC
-    """).fetchall()
-    conn.close()
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute("""
+            SELECT protocol, chain, tvl_usd, change_1d, change_7d, category, ts
+            FROM protocol_tvl
+            WHERE ts = (SELECT MAX(ts) FROM protocol_tvl)
+            ORDER BY tvl_usd DESC
+        """).fetchall()
     return [dict(zip(["protocol","chain","tvl_usd","change_1d","change_7d","category","ts"], r)) for r in rows]
 
 

@@ -16,7 +16,7 @@ P4 — 数据校验模块
 
 import requests
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # 校验的月份采样点
@@ -200,7 +200,7 @@ def fetch_dev_santiment(months_back: int = 6) -> dict:
             "fetch_time": str,
         }
     """
-    from_date = (datetime.now(timezone.utc) - __import__('datetime').timedelta(days=months_back * 30)).strftime("%Y-%m-%dT00:00:00Z")
+    from_date = (datetime.now(timezone.utc) - timedelta(days=months_back * 30)).strftime("%Y-%m-%dT00:00:00Z")
     to_date = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
 
     projects = []
@@ -212,11 +212,6 @@ def fetch_dev_santiment(months_back: int = 6) -> dict:
             '{ getMetric(metric: "dev_activity_contributors_count") {'
             f' timeseriesData(slug: "{slug}", from: "{from_date}", to: "{to_date}", interval: "30d")'
             ' { datetime value } } }'
-        )
-        data = _safe_get(
-            "https://api.santiment.net/graphql",
-            timeout=10,
-            headers={"Content-Type": "application/json"},
         )
         # Use requests.post for GraphQL
         try:
@@ -301,7 +296,7 @@ def run_verification(system_data: dict = None) -> dict:
     # ── 0. 获取校准日志（校准已在 load_* 首次调用时自动完成） ──
     print("  [校验] 读取校准日志...")
     try:
-        from dashboard.btc_cycle import (
+        from src.dashboard.btc_cycle import (
             _calibrated_btc_log, _calibrated_tvl_log, _calibrated_dev_log,
             load_btc_monthly_history, load_tvl_monthly_history,
             load_dev_monthly_history,
@@ -311,7 +306,7 @@ def run_verification(system_data: dict = None) -> dict:
         load_tvl_monthly_history()
         load_dev_monthly_history()
         # 重新导入以获取更新后的缓存日志
-        from dashboard import btc_cycle as _bc
+        from src.dashboard import btc_cycle as _bc
         results["calibration"]["btc"] = _bc._calibrated_btc_log or []
         results["calibration"]["tvl"] = _bc._calibrated_tvl_log or []
         results["calibration"]["dev"] = _bc._calibrated_dev_log or []
@@ -356,7 +351,7 @@ def run_verification(system_data: dict = None) -> dict:
     print("  [校验] 验证 BTC 历史价格（Binance 月K线）...")
     # load_btc_monthly_history() 已自动校准，直接使用
     try:
-        from dashboard.btc_cycle import load_btc_monthly_history as _load_btc
+        from src.dashboard.btc_cycle import load_btc_monthly_history as _load_btc
         btc_calibrated = _load_btc()
         btc_history = {
             row["ts"].strftime("%Y-%m-%d"): row["price_usd"]
@@ -557,17 +552,27 @@ def format_verify_html(results: dict) -> str:
 
     html_parts = []
 
-    # ── 标题 ──
+    # ── 标题 + 目录 ──
     html_parts.append(f"""
+    <style>html {{ scroll-behavior: smooth; }} h3 {{ scroll-margin-top: 16px; }}</style>
     <div style="margin-bottom:24px;">
       <h2 style="color:#58a6ff;margin:0 0 8px;">🔍 数据交叉校验报告</h2>
       <div style="color:#8b949e;font-size:13px;">校验时间：{now}</div>
+      <nav style="margin-top:12px;">
+        <a class="toc-link" href="#verify-conclusions">校验结论</a>
+        <a class="toc-link" href="#verify-calibration">自动校准</a>
+        <a class="toc-link" href="#verify-sources">数据来源</a>
+        <a class="toc-link" href="#verify-btc-realtime">BTC 实时</a>
+        <a class="toc-link" href="#verify-btc-history">BTC 历史</a>
+        <a class="toc-link" href="#verify-tvl">TVL 验证</a>
+        <a class="toc-link" href="#verify-github">GitHub 验证</a>
+      </nav>
     </div>
     """)
 
     # ── 校验结论总览 ──
     html_parts.append("""
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">校验结论总览</h3>
+    <h3 class="section-title" id="verify-conclusions">校验结论总览</h3>
     <table>
       <tr><th>校验项</th><th>结论</th><th>详情</th></tr>
     """)
@@ -587,7 +592,7 @@ def format_verify_html(results: dict) -> str:
     dev_cal = cal.get("dev", [])
     if btc_cal or tvl_cal or dev_cal:
         html_parts.append("""
-        <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">自动校准日志</h3>
+        <h3 class="section-title" id="verify-calibration">自动校准日志</h3>
         <div style="color:#8b949e;font-size:12px;margin-bottom:8px;">
           系统每次生成 Dashboard 时，自动校准硬编码数据：<br>
           • BTC 价格：Binance 月K线（近 24 个月，偏差 >2% 修正）<br>
@@ -618,13 +623,13 @@ def format_verify_html(results: dict) -> str:
             html_parts.append('<div style="margin-bottom:8px;color:#3fb950;font-size:13px;">👨‍💻 开发者月活：无需校准（偏差均 <10%）</div>')
     else:
         html_parts.append("""
-        <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">自动校准</h3>
+        <h3 class="section-title" id="verify-calibration">自动校准</h3>
         <div style="color:#3fb950;font-size:13px;">本次无需校准，所有数据偏差在阈值范围内。</div>
         """)
 
     # ── 系统数据来源与选择依据 ──
     html_parts.append("""
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">系统数据来源与选择依据</h3>
+    <h3 class="section-title" id="verify-sources">系统数据来源与选择依据</h3>
     <div style="color:#8b949e;font-size:12px;margin-bottom:8px;">
       每项数据选择权威来源（Authoritative Source），并说明选择原因和备选方案。
     </div>
@@ -691,7 +696,7 @@ def format_verify_html(results: dict) -> str:
     # ── BTC 实时价格对比 ──
     rt = results.get("btc_realtime", {})
     html_parts.append("""
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">BTC 实时价格 — 多源对比</h3>
+    <h3 class="section-title" id="verify-btc-realtime">BTC 实时价格 — 多源对比</h3>
     <table>
       <tr><th>数据源</th><th>价格 (USD)</th><th>备注</th></tr>
     """)
@@ -724,7 +729,7 @@ def format_verify_html(results: dict) -> str:
     btc_entries = results.get("btc_price", [])
     if btc_entries:
         html_parts.append("""
-        <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">BTC 历史价格 — Binance 月K线交叉验证（校准后）</h3>
+        <h3 class="section-title" id="verify-btc-history">BTC 历史价格 — Binance 月K线交叉验证（校准后）</h3>
         <div style="color:#8b949e;font-size:12px;margin-bottom:8px;">
           比对逻辑：系统价格（经 Binance 自动校准后）vs Binance 月K线开盘价。<br>
           偏差 &lt;10% 或在月K线高低范围内视为通过。校准后偏差应显著降低。
@@ -758,7 +763,7 @@ def format_verify_html(results: dict) -> str:
     tvl = results.get("tvl", {})
     if tvl:
         html_parts.append("""
-        <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">链上 TVL — DeFiLlama 交叉验证</h3>
+        <h3 class="section-title" id="verify-tvl">链上 TVL — DeFiLlama 交叉验证</h3>
         <table>
           <tr><th>数据源</th><th>TVL (十亿美元)</th><th>偏差</th></tr>
         """)
@@ -783,7 +788,7 @@ def format_verify_html(results: dict) -> str:
     gh = results.get("github", [])
     if gh:
         html_parts.append("""
-        <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">GitHub 开发活跃度 — API 交叉验证</h3>
+        <h3 class="section-title" id="verify-github">GitHub 开发活跃度 — API 交叉验证</h3>
         <div style="color:#8b949e;font-size:12px;margin-bottom:8px;">
           对比逻辑：系统采集的近 4 周提交数 vs GitHub Commits List API 实时查询（精确日期计数）
         </div>
@@ -809,7 +814,7 @@ def format_verify_html(results: dict) -> str:
         valid_san = [p for p in san_projects if p["contributors_30d"] is not None]
         if valid_san:
             html_parts.append("""
-            <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">开发者活跃度 — Santiment 交叉验证</h3>
+            <h3 class="section-title" id="verify-santiment">开发者活跃度 — Santiment 交叉验证</h3>
             <div style="color:#8b949e;font-size:12px;margin-bottom:8px;">
               独立数据源（Santiment GraphQL API，免费 tier），按项目维度验证开发者活跃度。<br>
               与 Electric Capital（全生态总量）形成互补：EC 提供宏观总量，Santiment 提供微观逐项目细分。
@@ -842,7 +847,7 @@ def format_verify_html(results: dict) -> str:
 
     # ── 人工核实指引 ──
     html_parts.append("""
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">人工核实指引</h3>
+    <h3 class="section-title" id="verify-manual">人工核实指引</h3>
     <div style="color:#8b949e;font-size:13px;margin-bottom:12px;">
       以下为各项数据的手动验证方法，建议定期（每月至少一次）进行人工抽查。<br>
       重点关注：<strong style="color:#f85149;">标红的低可靠性数据</strong>（开发者月度活跃数）需优先核实。
@@ -866,7 +871,7 @@ def format_verify_html(results: dict) -> str:
 
     # ── 偏差改进建议 ──
     html_parts.append("""
-    <h3 style="color:#e3b341;border-left:3px solid #e3b341;padding-left:10px;">数据精度保障机制</h3>
+    <h3 class="section-title" id="verify-precision">数据精度保障机制</h3>
     <table>
       <tr><th style="width:20%;">机制</th><th style="width:40%;">说明</th><th style="width:40%;">效果</th></tr>
       <tr>
@@ -901,7 +906,7 @@ def format_verify_html(results: dict) -> str:
 
 
 if __name__ == "__main__":
-    from dashboard.btc_cycle import BTC_MONTHLY_HISTORY
+    from src.dashboard.btc_cycle import BTC_MONTHLY_HISTORY
     system_data = {
         "btc_history": BTC_MONTHLY_HISTORY,
     }
