@@ -14,7 +14,8 @@ from src.config import SNAPSHOT_FILE
 
 def _serialize_scores(scores: pd.DataFrame) -> list[dict]:
     """将 scores DataFrame 转为可 JSON 序列化的列表"""
-    cols = ["name", "tvl_b", "change_7d", "commits_4w",
+    cols = ["name", "tvl_b", "change_1d", "change_7d",
+            "commits_4w", "commits_1w", "contributors_total",
             "tvl_momentum", "dev_score", "efficiency_score",
             "opportunity_score", "quadrant"]
     keep = [c for c in cols if c in scores.columns]

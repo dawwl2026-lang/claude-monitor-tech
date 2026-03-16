@@ -17,6 +17,7 @@ BTC 减半周期计算引擎
   88-100%: 减半预热   (Pre-Halving Rally)
 """
 
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 import pandas as pd
@@ -367,9 +368,19 @@ def calibrate_btc_with_binance() -> pd.DataFrame:
         r = requests.get(url, timeout=15)
         r.raise_for_status()
         klines = r.json()
-    except Exception as e:
-        calibration_log.append(f"Binance API 不可用({e})，使用硬编码数据")
-        return df, calibration_log
+    except Exception:
+        # requests 失败时回退到 curl（代理兼容性更好）
+        try:
+            import subprocess as _sp
+            result = _sp.run(["curl", "-s", "--connect-timeout", "15", url],
+                             capture_output=True, text=True, timeout=20)
+            if result.returncode == 0 and result.stdout.strip():
+                klines = json.loads(result.stdout)
+            else:
+                raise RuntimeError(f"curl exit {result.returncode}")
+        except Exception as e:
+            calibration_log.append(f"Binance API 不可用({e})，使用硬编码数据")
+            return df, calibration_log
 
     # 构建 Binance 月度价格映射: {月份第一天 -> 开盘价}
     bn_prices = {}
@@ -381,9 +392,11 @@ def calibrate_btc_with_binance() -> pd.DataFrame:
         bn_prices[month_key] = open_price
 
     # 用 Binance 数据覆盖全量硬编码
+    existing_months = set()
     for idx in df.index:
         ts = df.at[idx, "ts"]
         month_key = ts.replace(day=1)
+        existing_months.add(month_key)
         if month_key in bn_prices:
             old_price = df.at[idx, "price_usd"]
             new_price = bn_prices[month_key]
@@ -393,6 +406,19 @@ def calibrate_btc_with_binance() -> pd.DataFrame:
                 calibration_log.append(
                     f"{ts.strftime('%Y-%m')}: ${old_price:,.0f} → ${new_price:,.0f} (偏差 {diff_pct:.1f}%)"
                 )
+
+    # 追加硬编码中没有的新月份（API 有但硬编码未覆盖的）
+    now = pd.Timestamp.now()
+    new_rows = []
+    for month_key, price in sorted(bn_prices.items()):
+        if month_key not in existing_months and month_key <= now:
+            new_rows.append({"ts": month_key, "price_usd": round(price, 0)})
+            calibration_log.append(
+                f"{month_key.strftime('%Y-%m')}: 新增 ${price:,.0f}（来自 Binance）"
+            )
+    if new_rows:
+        df = pd.concat([df, pd.DataFrame(new_rows)], ignore_index=True)
+        df = df.sort_values("ts").reset_index(drop=True)
 
     return df, calibration_log
 
@@ -408,12 +434,23 @@ def calibrate_tvl_with_defillama() -> tuple:
     calibration_log = []
 
     try:
-        r = requests.get("https://api.llama.fi/v2/historicalChainTvl", timeout=20)
+        url = "https://api.llama.fi/v2/historicalChainTvl"
+        r = requests.get(url, timeout=20)
         r.raise_for_status()
         api_data = r.json()  # [{date: unix_ts, tvl: float}, ...]
-    except Exception as e:
-        calibration_log.append(f"DeFiLlama API 不可用({e})，使用硬编码数据")
-        return df, calibration_log
+    except Exception:
+        try:
+            import subprocess as _sp
+            url = "https://api.llama.fi/v2/historicalChainTvl"
+            result = _sp.run(["curl", "-s", "--connect-timeout", "20", url],
+                             capture_output=True, text=True, timeout=25)
+            if result.returncode == 0 and result.stdout.strip():
+                api_data = json.loads(result.stdout)
+            else:
+                raise RuntimeError(f"curl exit {result.returncode}")
+        except Exception as e:
+            calibration_log.append(f"DeFiLlama API 不可用({e})，使用硬编码数据")
+            return df, calibration_log
 
     if not isinstance(api_data, list) or len(api_data) == 0:
         return df, calibration_log
@@ -432,9 +469,11 @@ def calibrate_tvl_with_defillama() -> tuple:
         api_monthly[month_key] = sum(values) / len(values)
 
     # 校准全量历史数据
+    existing_months = set()
     for idx in df.index:
         ts = df.at[idx, "ts"]
         month_key = ts.replace(day=1)
+        existing_months.add(month_key)
         if month_key in api_monthly:
             old_tvl = df.at[idx, "tvl_billion"]
             new_tvl = round(api_monthly[month_key] / 1e9, 2)
@@ -444,6 +483,20 @@ def calibrate_tvl_with_defillama() -> tuple:
                 calibration_log.append(
                     f"{ts.strftime('%Y-%m')}: ${old_tvl:.1f}B → ${new_tvl:.1f}B (偏差 {diff_pct:.1f}%)"
                 )
+
+    # 追加硬编码中没有的新月份
+    now = pd.Timestamp.now()
+    new_rows = []
+    for month_key, tvl_raw in sorted(api_monthly.items()):
+        if month_key not in existing_months and month_key <= now:
+            new_tvl = round(tvl_raw / 1e9, 2)
+            new_rows.append({"ts": month_key, "tvl_billion": new_tvl})
+            calibration_log.append(
+                f"{month_key.strftime('%Y-%m')}: 新增 ${new_tvl:.1f}B（来自 DeFiLlama）"
+            )
+    if new_rows:
+        df = pd.concat([df, pd.DataFrame(new_rows)], ignore_index=True)
+        df = df.sort_values("ts").reset_index(drop=True)
 
     return df, calibration_log
 

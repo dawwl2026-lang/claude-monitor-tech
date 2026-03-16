@@ -1,0 +1,123 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 基础样式 */
+@layer base {
+  html {
+    @apply antialiased;
+  }
+  
+  body {
+    @apply transition-colors duration-300;
+  }
+  
+  /* 深色主题 */
+  html.dark body {
+    @apply bg-dark-bg text-gray-300;
+  }
+  
+  /* 浅色主题 */
+  html:not(.dark) body {
+    @apply bg-light-bg text-slate-700;
+  }
+}
+
+/* 自定义滚动条 */
+@layer components {
+  .custom-scrollbar::-webkit-scrollbar {
+    @apply w-1.5 h-1.5;
+  }
+  
+  .custom-scrollbar::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+  
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-gray-400/30 hover:bg-gray-400/50;
+  }
+  
+  html.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+    @apply bg-gray-600/50 hover:bg-gray-500/50;
+  }
+  
+  /* 卡片样式 */
+  .glass-card {
+    @apply backdrop-blur-md border transition-all duration-300;
+  }
+  
+  html.dark .glass-card {
+    @apply bg-dark-surface/80 border-dark-border;
+  }
+  
+  html:not(.dark) .glass-card {
+    @apply bg-light-surface/80 border-light-border shadow-sm;
+  }
+  
+  /* KPI 卡片 */
+  .kpi-card {
+    @apply rounded-xl p-5 transition-all duration-300 hover:scale-[1.02];
+  }
+  
+  html.dark .kpi-card {
+    @apply bg-dark-surface border border-dark-border;
+  }
+  
+  html:not(.dark) .kpi-card {
+    @apply bg-light-surface border border-light-border shadow-sm;
+  }
+  
+  /* 图表容器 */
+  .chart-container {
+    @apply rounded-xl p-4;
+  }
+  
+  html.dark .chart-container {
+    @apply bg-dark-surface border border-dark-border;
+  }
+  
+  html:not(.dark) .chart-container {
+    @apply bg-light-surface border border-light-border shadow-sm;
+  }
+}
+
+/* Element Plus 主题覆盖 */
+html.dark .el-button {
+  @apply border-dark-border;
+}
+
+html.dark .el-table {
+  @apply bg-dark-surface;
+}
+
+html.dark .el-table th {
+  @apply bg-dark-inset text-gray-300;
+}
+
+html.dark .el-table td {
+  @apply bg-dark-surface text-gray-300 border-dark-border;
+}
+
+html.dark .el-table--striped .el-table__body tr.el-table__row--striped td {
+  @apply bg-dark-surface-hover;
+}
+
+html.dark .el-input__wrapper {
+  @apply bg-dark-inset border-dark-border;
+}
+
+html.dark .el-select .el-input__wrapper {
+  @apply bg-dark-inset;
+}
+
+html.dark .el-dropdown-menu {
+  @apply bg-dark-surface border-dark-border;
+}
+
+html.dark .el-dropdown-menu__item {
+  @apply text-gray-300 hover:bg-dark-inset;
+}
+
+html.dark .el-loading-mask {
+  @apply bg-dark-bg/80;
+}

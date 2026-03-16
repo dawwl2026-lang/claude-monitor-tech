@@ -167,6 +167,8 @@ def compute_opportunity_scores(gh_snap: pd.DataFrame, tvl_snap: pd.DataFrame,
         "Ethereum": "Ethereum", "Solana": "Solana",
         "Arbitrum": "Arbitrum", "Optimism": "Optimism",
         "Base": "Base", "Sui": "Sui",
+        "BSC": "BSC", "Tron": "Tron",
+        "Avalanche": "Avalanche", "Polygon": "Polygon",
         # Bitcoin/Aptos 在 GitHub 中有但 TVL 中没有，保留以展示开发数据
         "Bitcoin": "Bitcoin", "Aptos": "Aptos",
     }

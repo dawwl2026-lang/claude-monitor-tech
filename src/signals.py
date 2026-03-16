@@ -44,6 +44,7 @@ def build_signals_json() -> dict:
             "tvl_change_1d_pct": round(_safe_float(row.get("change_1d", 0)), 2),
             "commits_4w": int(_safe_float(row.get("commits_4w", 0))),
             "commits_1w": int(_safe_float(row.get("commits_1w", 0))),
+            "contributors_total": int(_safe_float(row.get("contributors_total", 0))),
             "tvl_momentum": round(_safe_float(row.get("tvl_momentum", 0)), 1),
             "dev_score": round(_safe_float(row.get("dev_score", 0)), 1),
             "efficiency_score": round(_safe_float(row.get("efficiency_score", 0)), 1),
@@ -64,12 +65,18 @@ def build_signals_json() -> dict:
         })
 
     btc_hist = load_btc_monthly_history()
-    if btc_hist.empty:
-        latest_btc = 0.0
-        comparison = {}
-    else:
+    # 优先使用数据库中最新采集的实时价格，回退到月度历史最后一行
+    latest_btc = 0.0
+    try:
+        from src.dashboard.p4_analysis import load_btc_price_history
+        btc_db = load_btc_price_history()
+        if not btc_db.empty:
+            latest_btc = float(btc_db.iloc[-1]["price_usd"])
+    except Exception:
+        pass
+    if latest_btc == 0.0 and not btc_hist.empty:
         latest_btc = float(btc_hist.iloc[-1]["price_usd"])
-        comparison = get_current_vs_history(latest_btc, ci)
+    comparison = get_current_vs_history(latest_btc, ci) if latest_btc > 0 else {}
 
     cycle_signal = {
         "cycle_number": ci["cycle_number"],
@@ -92,12 +99,35 @@ def build_signals_json() -> dict:
     dev_hist = load_dev_monthly_history()
     dev_latest = int(dev_hist.iloc[-1]["monthly_active_devs"]) if not dev_hist.empty else None
     dev_prev = int(dev_hist.iloc[-2]["monthly_active_devs"]) if len(dev_hist) >= 2 else None
+
+    # 最近24个月的月度历史（供前端图表使用）
+    from src.dashboard.btc_cycle import load_tvl_monthly_history
+    tvl_hist = load_tvl_monthly_history()
+    recent_dev = dev_hist.tail(24) if not dev_hist.empty else dev_hist
+    recent_tvl = tvl_hist.tail(24) if not tvl_hist.empty else tvl_hist
+    dev_monthly = [
+        {"month": r["ts"].strftime("%Y-%m"), "devs": int(r["monthly_active_devs"])}
+        for _, r in recent_dev.iterrows()
+    ]
+    tvl_monthly = [
+        {"month": r["ts"].strftime("%Y-%m"), "tvl_b": round(float(r["tvl_billion"]), 1)}
+        for _, r in recent_tvl.iterrows()
+    ]
+
     dev_signal = {
         "source": "Electric Capital Open Dev Data",
         "latest_month": dev_hist.iloc[-1]["ts"].strftime("%Y-%m") if not dev_hist.empty else None,
         "monthly_active_devs": dev_latest,
         "mom_change_pct": round((dev_latest / dev_prev - 1) * 100, 1) if dev_latest and dev_prev and dev_prev > 0 else None,
         "data_points": len(dev_hist),
+        "dev_monthly_history": dev_monthly,
+        "tvl_monthly_history": tvl_monthly,
+        "data_coverage": {
+            "per_chain": "GitHub API (commits, contributors)",
+            "ecosystem": "Electric Capital Open Dev Data (monthly active devs, CC BY 4.0)",
+            "cross_validation": "Santiment GraphQL API (free tier)",
+            "note": "当前监控的12条链主要代码仓库均托管于 GitHub，暂无需 GitLab 采集",
+        },
     }
 
     # 4. 数据质量信号

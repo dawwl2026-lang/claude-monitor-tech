@@ -4,17 +4,31 @@ P4 — TVL 监控（Total Value Locked）
 数据源：DeFiLlama API（免费，无需 API Key）
 """
 
+import json
 import requests
 import sqlite3
+import subprocess
 import time
 from datetime import datetime, timezone
 
 from src.config import DB_TVL as DB_PATH, DEFILLAMA_BASE as BASE_URL
 
+
+def _curl_json(url: str, timeout: int = 20):
+    """curl 回退 GET 请求，返回 JSON 或 None"""
+    try:
+        result = subprocess.run(["curl", "-s", "--connect-timeout", str(timeout), url],
+                                capture_output=True, text=True, timeout=timeout + 5)
+        if result.returncode == 0 and result.stdout.strip():
+            return json.loads(result.stdout)
+    except Exception:
+        pass
+    return None
+
 # 重点追踪的链（DeFiLlama chain name）
 TARGET_CHAINS = [
     "Ethereum", "Solana", "Arbitrum", "Base", "OP Mainnet",
-    "BSC", "Tron", "Sui", "Avalanche", "Polygon",
+    "BSC", "Tron", "Sui", "Avalanche", "Polygon", "Aptos",
 ]
 
 # 展示别名（API名 → 可读名）
@@ -56,28 +70,29 @@ def fetch_chain_tvl_with_changes(chain_name: str) -> dict:
     获取单链 TVL + 1d/7d 变化率
     使用历史端点 /v2/historicalChainTvl/{chain} 计算真实变化率
     """
+    url = f"{BASE_URL}/v2/historicalChainTvl/{chain_name}"
+    history = None
     try:
-        url = f"{BASE_URL}/v2/historicalChainTvl/{chain_name}"
         r = requests.get(url, timeout=20)
         r.raise_for_status()
-        history = r.json()  # [{date: unix_ts, tvl: float}, ...]
-        if not history:
-            return {}
-        # 最近数据点
+        history = r.json()
+    except Exception:
+        history = _curl_json(url, timeout=20)
+    if not history:
+        return {}
+    try:
         current = history[-1]["tvl"]
-        # 1天前
         change_1d = None
         if len(history) >= 2:
             prev_1d = history[-2]["tvl"]
             change_1d = (current - prev_1d) / prev_1d * 100 if prev_1d else None
-        # 7天前
         change_7d = None
         if len(history) >= 8:
             prev_7d = history[-8]["tvl"]
             change_7d = (current - prev_7d) / prev_7d * 100 if prev_7d else None
         return {"tvl": current, "change_1d": change_1d, "change_7d": change_7d}
     except Exception as e:
-        print(f"  [tvl] {chain_name} historical error: {e}")
+        print(f"  [tvl] {chain_name} parse error: {e}")
         return {}
 
 
@@ -87,23 +102,26 @@ def fetch_chains() -> list[dict]:
         r = requests.get(f"{BASE_URL}/v2/chains", timeout=20)
         r.raise_for_status()
         return r.json()
-    except Exception as e:
-        print(f"  [tvl] chains error: {e}")
-        return []
+    except Exception:
+        data = _curl_json(f"{BASE_URL}/v2/chains", timeout=20)
+        return data if isinstance(data, list) else []
 
 
 def fetch_top_protocols(n=30) -> list[dict]:
     """获取 TVL 前 N 的协议"""
+    protocols = None
     try:
         r = requests.get(f"{BASE_URL}/protocols", timeout=20)
         r.raise_for_status()
         protocols = r.json()
-        # 按 TVL 降序，过滤掉无效值
+    except Exception:
+        protocols = _curl_json(f"{BASE_URL}/protocols", timeout=20)
+    if isinstance(protocols, list):
         protocols = [p for p in protocols if isinstance(p.get("tvl"), (int, float))]
         protocols.sort(key=lambda x: x["tvl"], reverse=True)
         return protocols[:n]
-    except Exception as e:
-        print(f"  [tvl] protocols error: {e}")
+    else:
+        print(f"  [tvl] protocols error: no data")
         return []
 
 

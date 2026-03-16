@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.2.0",
+  "generated_at": "2026-03-15T09:30:00Z",
+  "dashboard": "p4_crypto_signals",
+  "description": "Crypto 先导信号监控面板 — 结构化数据接口",
+  "signals": {
+    "chain_scores": [
+      {"name": "Sui", "opportunity_score": 66, "quadrant": "🟢 强势增长", "tvl_b": 0.608, "tvl_change_7d_pct": 7.3, "tvl_change_1d_pct": 1.2, "commits_4w": 231, "commits_1w": 58, "tvl_momentum": 85, "dev_score": 72, "efficiency_score": 45},
+      {"name": "Solana", "opportunity_score": 65, "quadrant": "🟢 强势增长", "tvl_b": 6.943, "tvl_change_7d_pct": 5.2, "tvl_change_1d_pct": 0.5, "commits_4w": 425, "commits_1w": 106, "tvl_momentum": 78, "dev_score": 95, "efficiency_score": 35},
+      {"name": "Bitcoin", "opportunity_score": 61, "quadrant": "🔵 价值洼地", "tvl_b": 0, "tvl_change_7d_pct": 0, "tvl_change_1d_pct": 0, "commits_4w": 373, "commits_1w": 93, "tvl_momentum": 50, "dev_score": 88, "efficiency_score": 60},
+      {"name": "Aptos", "opportunity_score": 41, "quadrant": "🔵 价值洼地", "tvl_b": 0, "tvl_change_7d_pct": 0, "tvl_change_1d_pct": 0, "commits_4w": 199, "commits_1w": 50, "tvl_momentum": 45, "dev_score": 65, "efficiency_score": 30},
+      {"name": "Ethereum", "opportunity_score": 34, "quadrant": "🟡 资本驱动", "tvl_b": 56.398, "tvl_change_7d_pct": 4.9, "tvl_change_1d_pct": -0.3, "commits_4w": 87, "commits_1w": 22, "tvl_momentum": 72, "dev_score": 35, "efficiency_score": 20},
+      {"name": "Polygon", "opportunity_score": 32, "quadrant": "🟡 资本驱动", "tvl_b": 1.2, "tvl_change_7d_pct": 6.1, "tvl_change_1d_pct": -1.1, "commits_4w": 0, "commits_1w": 0, "tvl_momentum": 75, "dev_score": 0, "efficiency_score": 25},
+      {"name": "Optimism", "opportunity_score": 28, "quadrant": "🔵 价值洼地", "tvl_b": 0.203, "tvl_change_7d_pct": -0.3, "tvl_change_1d_pct": -1.0, "commits_4w": 326, "commits_1w": 82, "tvl_momentum": 42, "dev_score": 82, "efficiency_score": 15},
+      {"name": "Tron", "opportunity_score": 28, "quadrant": "🟡 资本驱动", "tvl_b": 4.17, "tvl_change_7d_pct": 3.0, "tvl_change_1d_pct": 0.0, "commits_4w": 0, "commits_1w": 0, "tvl_momentum": 65, "dev_score": 0, "efficiency_score": 40},
+      {"name": "Base", "opportunity_score": 25, "quadrant": "🟡 资本驱动", "tvl_b": 4.137, "tvl_change_7d_pct": 3.7, "tvl_change_1d_pct": -0.9, "commits_4w": 7, "commits_1w": 2, "tvl_momentum": 68, "dev_score": 15, "efficiency_score": 35},
+      {"name": "Arbitrum", "opportunity_score": 18, "quadrant": "🔵 价值洼地", "tvl_b": 2.013, "tvl_change_7d_pct": -1.1, "tvl_change_1d_pct": -1.9, "commits_4w": 347, "commits_1w": 87, "tvl_momentum": 35, "dev_score": 85, "efficiency_score": 10},
+      {"name": "Avalanche", "opportunity_score": 11, "quadrant": "🔴 观望区间", "tvl_b": 0.79, "tvl_change_7d_pct": -0.0, "tvl_change_1d_pct": -0.8, "commits_4w": 0, "commits_1w": 0, "tvl_momentum": 40, "dev_score": 0, "efficiency_score": 15},
+      {"name": "BSC", "opportunity_score": 11, "quadrant": "🔴 观望区间", "tvl_b": 5.79, "tvl_change_7d_pct": -1.0, "tvl_change_1d_pct": -0.3, "commits_4w": 0, "commits_1w": 0, "tvl_momentum": 38, "dev_score": 0, "efficiency_score": 25}
+    ],
+    "btc_cycle": {
+      "cycle_number": 4,
+      "halving_date": "2024-04-20",
+      "next_halving_date": "2028-04-15",
+      "days_since_halving": 693,
+      "days_until_next": 762,
+      "progress_pct": 47.6,
+      "current_phase_en": "Distribution & Correction",
+      "current_phase_cn": "冲顶回落",
+      "phase_description": "峰值区域，聪明钱分配，价格剧烈回调，历史平均回撤 -50% 以上",
+      "weight_adjustments": {"tvl_weight": 0.516, "dev_weight": 0.258, "efficiency_weight": 0.226},
+      "btc_latest_price": 70669,
+      "btc_return_from_halving_pct": 10.5,
+      "historical_same_phase_avg_return": -41.6,
+      "phase_timeline": [
+        {"phase_en": "Post-Halving Buildup", "phase_cn": "减半蓄力", "start_date": "2024-04-20", "end_date": "2024-11-09", "progress_range": "0-14%", "is_current": false, "description": "减半后蓄力，开发温和增长，TVL 低位波动"},
+        {"phase_en": "Main Bull Run", "phase_cn": "主升浪", "start_date": "2024-11-09", "end_date": "2025-09-26", "progress_range": "14-36%", "is_current": false, "description": "主升浪爆发，开发与TVL双加速，价格飙升"},
+        {"phase_en": "Distribution & Correction", "phase_cn": "冲顶回落", "start_date": "2025-09-26", "end_date": "2026-06-29", "progress_range": "36-55%", "is_current": true, "description": "冲顶后回落，聪明钱分配，历史平均回撤>50%"},
+        {"phase_en": "Bear Market Bottom", "phase_cn": "深熊筑底", "start_date": "2026-06-29", "end_date": "2027-02-03", "progress_range": "55-70%", "is_current": false, "description": "深熊筑底，开发筛选存活者，TVL 触底"},
+        {"phase_en": "Recovery & Accumulation", "phase_cn": "复苏积累", "start_date": "2027-02-03", "end_date": "2027-10-23", "progress_range": "70-88%", "is_current": false, "description": "逐步复苏，开发韧性维持，TVL 缓慢回升"},
+        {"phase_en": "Pre-Halving Rally", "phase_cn": "减半预热", "start_date": "2027-10-23", "end_date": "2028-04-15", "progress_range": "88-100%", "is_current": false, "description": "减半预期推动上涨，市场重新活跃"}
+      ]
+    },
+    "dev_ecosystem": {
+      "source": "Electric Capital Open Dev Data",
+      "latest_month": "2026-02",
+      "monthly_active_devs": 25125,
+      "mom_change_pct": -0.8,
+      "data_points": 72
+    },
+    "data_quality": {
+      "verify_time": "2026-03-14 15:33 UTC",
+      "conclusions": [
+        {"item": "BTC实时价格", "status": "⚠️ 获取失败", "detail": "Binance API 暂时不可用"},
+        {"item": "BTC历史价格", "status": "✅ 通过", "detail": "抽样 1 个月，100% 匹配"},
+        {"item": "链上TVL", "status": "✅ 通过", "detail": "系统 $82.2B vs DeFiLlama $95.7B，偏差 14.0%"},
+        {"item": "开发者活跃度", "status": "✅ 数据可用", "detail": "Top 11 项目合计 634 贡献者"}
+      ]
+    },
+    "signal_evaluation": {
+      "overall_confidence": 79,
+      "effective_independent_signals": 1.8,
+      "current_phase_note": "冲顶回落阶段，最可靠信号：开发者活跃度（适用性 80分），最需谨慎：TVL 动量（适用性 40分）",
+      "per_signal": {
+        "dev_activity": {"confidence": 88, "data_quality": 86, "discrimination": 100, "phase_relevance": 80, "temporal": "领先", "note": "回调期开发者是否坚持开发是判断基本面的核心"},
+        "capital_efficiency": {"confidence": 80, "data_quality": 86, "discrimination": 100, "phase_relevance": 60, "temporal": "领先", "note": "TVL 下降导致效率指标被动抬升，需谨慎解读"},
+        "opportunity_score": {"confidence": 76, "data_quality": 85, "discrimination": 94, "phase_relevance": 55, "temporal": "滞后", "note": "综合评分受 TVL 噪声干扰，可信度降低"},
+        "quadrant": {"confidence": 71, "data_quality": 85, "discrimination": 79, "phase_relevance": 55, "temporal": "滞后", "note": "象限分类在剧烈波动市场中频繁切换，稳定性差"},
+        "tvl_momentum": {"confidence": 69, "data_quality": 96, "discrimination": 82, "phase_relevance": 40, "temporal": "同步", "note": "冲顶回落期 TVL 大幅波动是常态，信噪比低"}
+      }
+    },
+    "change_tracking": null
+  },
+  "caveats": ["评分为相对排名，非绝对信号", "BTC周期分析基于N=3历史样本", "本接口不构成投资建议"],
+  "api_endpoints": {"signals": "/api/signals", "refresh": "/refresh", "dashboard": "/p4_dashboard.html"}
+}

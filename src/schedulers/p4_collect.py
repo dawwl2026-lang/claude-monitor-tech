@@ -6,7 +6,7 @@ GitHub Actions: .github/workflows/daily-deploy.yml
 """
 
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from src.config import SCHEDULE_FILE
 from src.monitors.github_monitor import collect as collect_github
@@ -16,8 +16,7 @@ from src.monitors.btc_price_monitor import collect as collect_btc
 
 def get_schedule_info():
     """返回上次/下次更新时间（每日 08:00 UTC）"""
-    now = datetime.now()
-    # 下次运行：明天 08:00 UTC（如果今天还没跑则是今天 08:00）
+    now = datetime.now(timezone.utc)
     next_run = now.replace(hour=8, minute=0, second=0, microsecond=0)
     if now.hour >= 8:
         next_run += timedelta(days=1)
@@ -27,24 +26,24 @@ def get_schedule_info():
     else:
         info = {"last_run": None}
 
-    info["next_run"] = next_run.strftime("%Y-%m-%d %H:%M")
+    info["next_run"] = next_run.strftime("%Y-%m-%d %H:%M UTC")
     return info
 
 
 def save_schedule():
     SCHEDULE_FILE.parent.mkdir(exist_ok=True)
-    now = datetime.now()
+    now = datetime.now(timezone.utc)
     next_run = now.replace(hour=8, minute=0, second=0, microsecond=0) + timedelta(days=1)
     info = {
-        "last_run": now.strftime("%Y-%m-%d %H:%M"),
-        "next_run": next_run.strftime("%Y-%m-%d %H:%M"),
+        "last_run": now.strftime("%Y-%m-%d %H:%M UTC"),
+        "next_run": next_run.strftime("%Y-%m-%d %H:%M UTC"),
     }
     SCHEDULE_FILE.write_text(json.dumps(info, ensure_ascii=False, indent=2))
     return info
 
 
 def run():
-    print(f"[P4采集] 开始 @ {datetime.now().strftime('%Y-%m-%d %H:%M')}")
+    print(f"[P4采集] 开始 @ {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
     print("  → GitHub 开发者活动...")
     collect_github()
     print("  → DeFiLlama TVL...")

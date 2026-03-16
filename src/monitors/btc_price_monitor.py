@@ -29,6 +29,45 @@ def init_db():
         """)
 
 
+def _request_with_retry(url: str, params: dict = None, timeout: int = 20, retries: int = 3) -> requests.Response:
+    """带重试的 HTTP 请求，requests 失败时回退到 curl"""
+    last_err = None
+    for attempt in range(retries):
+        try:
+            r = requests.get(url, params=params, timeout=timeout)
+            if r.status_code == 429:
+                wait = min(30, 10 * (attempt + 1))
+                print(f"  [btc] 被限流(429)，等待 {wait}s 后重试...")
+                time.sleep(wait)
+                continue
+            r.raise_for_status()
+            return r
+        except requests.exceptions.RequestException as e:
+            last_err = e
+            if attempt < retries - 1:
+                time.sleep(5 * (attempt + 1))
+                continue
+    # requests 全部失败，回退到 curl
+    try:
+        import subprocess, json as _json, urllib.parse
+        full_url = url
+        if params:
+            full_url += "?" + urllib.parse.urlencode(params)
+        result = subprocess.run(["curl", "-s", "--connect-timeout", str(timeout), full_url],
+                                capture_output=True, text=True, timeout=timeout + 5)
+        if result.returncode == 0 and result.stdout.strip():
+            # 包装成类 Response 对象
+            class _CurlResp:
+                status_code = 200
+                text = result.stdout
+                def json(self): return _json.loads(self.text)
+                def raise_for_status(self): pass
+            return _CurlResp()
+    except Exception:
+        pass
+    raise requests.exceptions.RequestException(f"重试 {retries} 次后仍失败: {last_err}")
+
+
 def fetch_current_price() -> dict:
     """获取当前 BTC 价格、市值、24h 交易量"""
     try:
@@ -39,8 +78,7 @@ def fetch_current_price() -> dict:
             "include_market_cap": "true",
             "include_24hr_vol": "true",
         }
-        r = requests.get(url, params=params, timeout=20)
-        r.raise_for_status()
+        r = _request_with_retry(url, params=params, timeout=20)
         data = r.json().get("bitcoin", {})
         return {
             "price_usd": data.get("usd"),
@@ -64,8 +102,7 @@ def fetch_historical(days: int = 365) -> list[dict]:
             "days": str(days),
             "interval": "daily",
         }
-        r = requests.get(url, params=params, timeout=30)
-        r.raise_for_status()
+        r = _request_with_retry(url, params=params, timeout=30)
         data = r.json()
 
         prices = data.get("prices", [])

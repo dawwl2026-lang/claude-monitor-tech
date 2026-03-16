@@ -4,12 +4,34 @@ P4 — GitHub 开发者活动监控
 数据源：GitHub Commits List API（精确日期计数，可复现验证）
 """
 
+import json
 import requests
 import sqlite3
+import subprocess
 import time
 from datetime import datetime, timedelta, timezone
 
 from src.config import DB_GITHUB as DB_PATH, GITHUB_TOKEN
+
+
+def _curl_get(url: str, headers: dict = None, timeout: int = 15):
+    """curl 回退请求，返回 (status_code, json_data, resp_headers)"""
+    cmd = ["curl", "-s", "-w", "\n%{http_code}", "--connect-timeout", str(timeout), url]
+    if headers:
+        for k, v in headers.items():
+            cmd.extend(["-H", f"{k}: {v}"])
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 5)
+    if result.returncode != 0:
+        return None, None, {}
+    lines = result.stdout.rsplit("\n", 1)
+    body = lines[0] if len(lines) > 1 else result.stdout
+    status = int(lines[1]) if len(lines) > 1 else 200
+    try:
+        data = json.loads(body)
+    except Exception:
+        data = None
+    return status, data, {}
+
 
 # 监控的核心协议仓库
 REPOS = {
@@ -21,6 +43,10 @@ REPOS = {
     "Base":      "base-org/node",
     "Sui":       "MystenLabs/sui",
     "Aptos":     "aptos-labs/aptos-core",
+    "BSC":       "bnb-chain/bsc",
+    "Tron":      "tronprotocol/java-tron",
+    "Avalanche": "ava-labs/avalanchego",
+    "Polygon":   "0xPolygon/cdk",
 }
 
 HEADERS = {"Accept": "application/vnd.github+json"}
@@ -55,22 +81,21 @@ def fetch_commit_counts(repo_slug: str) -> dict:
     since_1w = now - timedelta(weeks=1)
 
     try:
-        # 一次获取 4 周全部 commits（含日期），最多 10 页
         all_dates = []
         for page in range(1, 11):
             url = (f"https://api.github.com/repos/{repo_slug}/commits"
                    f"?since={since_4w}&per_page=100&page={page}")
-            r = requests.get(url, headers=HEADERS, timeout=15)
+            # 先尝试 requests，失败用 curl
+            try:
+                r = requests.get(url, headers=HEADERS, timeout=15)
+                status, commits = r.status_code, r.json() if r.status_code == 200 else None
+            except Exception:
+                status, commits, _ = _curl_get(url, headers=HEADERS, timeout=15)
 
-            # 检查 rate limit
-            remaining = r.headers.get("X-RateLimit-Remaining", "?")
-            if r.status_code == 403:
-                print(f"    [rate-limit] {repo_slug} API 限流，剩余: {remaining}")
+            if status == 403:
+                print(f"    [rate-limit] {repo_slug} API 限流")
                 break
-            if r.status_code != 200:
-                break
-            commits = r.json()
-            if not isinstance(commits, list) or not commits:
+            if status != 200 or not isinstance(commits, list) or not commits:
                 break
             for c in commits:
                 date_str = c.get("commit", {}).get("committer", {}).get("date", "")
@@ -80,7 +105,6 @@ def fetch_commit_counts(repo_slug: str) -> dict:
                 break
             time.sleep(0.3)
 
-        # 从全量数据中筛选 1 周子集
         commits_4w = len(all_dates)
         commits_1w = sum(1 for d in all_dates
                          if datetime.fromisoformat(d.replace("Z", "+00:00")) >= since_1w)
@@ -96,19 +120,31 @@ def fetch_commit_counts(repo_slug: str) -> dict:
 
 def fetch_contributors_count(repo_slug: str):
     """获取历史贡献者总数（通过 Link header 判断页数）"""
+    import re
     url = f"https://api.github.com/repos/{repo_slug}/contributors?per_page=1&anon=true"
     try:
         r = requests.get(url, headers=HEADERS, timeout=15)
         if "Link" in r.headers:
-            import re
             link = r.headers["Link"]
             m = re.search(r'[?&]page=(\d+)[^>]*>\s*;\s*rel="last"', link)
             if m:
                 return int(m.group(1))
         return len(r.json()) if r.status_code == 200 else None
+    except Exception:
+        pass
+    # curl 回退（需要从 -D 获取 Link header）
+    try:
+        cmd = ["curl", "-s", "-D", "-", "--connect-timeout", "15", url]
+        for k, v in HEADERS.items():
+            cmd.extend(["-H", f"{k}: {v}"])
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        if result.returncode == 0:
+            m = re.search(r'[?&]page=(\d+)[^>]*>\s*;\s*rel="last"', result.stdout)
+            if m:
+                return int(m.group(1))
     except Exception as e:
         print(f"  [github] {repo_slug} contributors error: {e}")
-        return None
+    return None
 
 
 def collect():
